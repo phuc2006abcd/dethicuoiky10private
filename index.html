@@ -359,6 +359,151 @@
         // =========================================================================
         // 1. UI UTILITIES (TOAST, MODAL, LIGHTBOX, FORMATTERS, KATEX)
         // =========================================================================
+        function escapeHtml(str) {
+            return String(str ?? '')
+                .replace(/&/g, '&amp;')
+                .replace(/</g, '&lt;')
+                .replace(/>/g, '&gt;')
+                .replace(/"/g, '&quot;')
+                .replace(/'/g, '&#39;');
+        }
+
+        function formatMinSec(totalSec) {
+            const s = Math.max(0, Math.floor(Number(totalSec) || 0));
+            const m = Math.floor(s / 60);
+            const r = s % 60;
+            return `${String(m).padStart(2, '0')}:${String(r).padStart(2, '0')}`;
+        }
+
+        function formatDurationText(totalSec) {
+            const s = Math.max(0, Math.floor(Number(totalSec) || 0));
+            const m = Math.floor(s / 60);
+            const r = s % 60;
+            return `${m}p ${String(r).padStart(2, '0')}s`;
+        }
+
+        function formatDateTime(ts) {
+            if (!ts) return '';
+            try {
+                const d = new Date(ts);
+                const pad = (n) => String(n).padStart(2, '0');
+                return `${pad(d.getDate())}/${pad(d.getMonth() + 1)} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+            } catch (e) {
+                return '';
+            }
+        }
+
+        function normalizeShortAnswer(str) {
+            const cleaned = String(str ?? '').trim().replace(/\s+/g, '').replace(/\./g, ',');
+            if (!cleaned) return '';
+            const num = Number(cleaned.replace(',', '.'));
+            if (!Number.isNaN(num) && Number.isFinite(num)) {
+                return String(Math.round(num * 1000) / 1000).replace('.', ',');
+            }
+            return cleaned;
+        }
+
+        function renderMathIn(el) {
+            if (!el) return;
+            const run = () => {
+                if (typeof window.renderMathInElement === 'function') {
+                    try {
+                        window.renderMathInElement(el, {
+                            delimiters: [
+                                { left: '$$', right: '$$', display: true },
+                                { left: '$', right: '$', display: false },
+                                { left: '\\(', right: '\\)', display: false },
+                                { left: '\\[', right: '\\]', display: true }
+                            ],
+                            throwOnError: false
+                        });
+                    } catch (e) {}
+                }
+            };
+            if (typeof window.renderMathInElement === 'function') run();
+            else setTimeout(run, 250);
+        }
+
+        function showToast(message, type = 'info') {
+            const container = document.getElementById('toast-container');
+            if (!container) return;
+            const styles = {
+                success: 'bg-emerald-600 text-white',
+                error: 'bg-rose-600 text-white',
+                warning: 'bg-amber-500 text-white',
+                info: 'bg-slate-900 text-white'
+            };
+            const el = document.createElement('div');
+            el.className = `pointer-events-auto px-4 py-2.5 rounded-xl shadow-lg text-xs sm:text-sm font-semibold fade-in ${styles[type] || styles.info}`;
+            el.textContent = message;
+            container.appendChild(el);
+            setTimeout(() => {
+                el.style.opacity = '0';
+                el.style.transition = 'opacity 0.25s ease';
+                setTimeout(() => el.remove(), 260);
+            }, 2800);
+        }
+
+        function openModal({ title = 'Thông báo', bodyHtml = '', actions = [] } = {}) {
+            const modal = document.getElementById('app-modal');
+            const titleEl = document.getElementById('modal-title');
+            const bodyEl = document.getElementById('modal-body');
+            const actionsEl = document.getElementById('modal-actions');
+            if (!modal || !titleEl || !bodyEl || !actionsEl) return;
+
+            titleEl.textContent = title;
+            bodyEl.innerHTML = bodyHtml;
+            actionsEl.innerHTML = '';
+
+            actions.forEach(act => {
+                const btn = document.createElement('button');
+                btn.type = 'button';
+                btn.textContent = act.label || 'Đóng';
+                btn.className = act.className || 'px-4 py-2 rounded-xl bg-slate-900 text-white font-semibold text-sm';
+                btn.onclick = () => {
+                    if (typeof act.onClick === 'function') act.onClick();
+                };
+                actionsEl.appendChild(btn);
+            });
+
+            modal.classList.remove('hidden');
+            modal.classList.add('flex');
+        }
+
+        function closeModal() {
+            const modal = document.getElementById('app-modal');
+            if (!modal) return;
+            modal.classList.add('hidden');
+            modal.classList.remove('flex');
+        }
+        window.closeModal = closeModal;
+
+        function openLightbox(src) {
+            const modal = document.getElementById('lightbox-modal');
+            const img = document.getElementById('lightbox-img');
+            if (!modal || !img || !src) return;
+            img.src = src;
+            modal.classList.remove('hidden');
+            modal.classList.add('flex');
+        }
+        window.openLightbox = openLightbox;
+
+        window.openP4Lightbox = function(qIdx, imgIdx) {
+            const src = currentExam?.p4?.[qIdx]?.images?.[imgIdx];
+            if (src) openLightbox(src);
+        };
+
+        function closeLightbox() {
+            const modal = document.getElementById('lightbox-modal');
+            const img = document.getElementById('lightbox-img');
+            if (!modal) return;
+            modal.classList.add('hidden');
+            modal.classList.remove('flex');
+            if (img) img.src = '';
+        }
+        window.closeLightbox = closeLightbox;
+
+        // =========================================================================
         // 2. CLOUD STORAGE (FIRESTORE)
         // =========================================================================
         const TEACHER_DELETE_PASS = '1111';
@@ -473,7 +618,7 @@
             renderLeaderboards();
 
             try {
-                const rawConfig = typeof __firebase_config !== 'undefined' ? __firebase_config : null;
+                const rawConfig = typeof __firebase_config !== 'undefined' ? __firebase_config : (window.__firebase_config || null);
                 const firebaseConfig = typeof rawConfig === 'string' ? JSON.parse(rawConfig) : rawConfig;
                 if (!firebaseConfig || !firebaseConfig.apiKey) {
                     setDbStatus('bg-rose-500', 'Chưa kết nối đám mây');
@@ -3149,7 +3294,7 @@
                 const previews = q.images.length
                     ? `<div class="flex flex-wrap gap-2.5 mt-3">${q.images.map((src, i) => `
                         <div class="relative">
-                            <img src="${src}" onclick="openLightbox('${src}')" class="w-24 h-24 object-cover rounded-xl border border-slate-200 cursor-zoom-in">
+                            <img src="${src}" onclick="openP4Lightbox(${idx}, ${i})" class="w-24 h-24 object-cover rounded-xl border border-slate-200 cursor-zoom-in">
                             ${!q.aiGraded && !isReviewMode ? `<button type="button" onclick="removeP4Image(${idx}, ${i})" class="absolute -top-2 -right-2 w-6 h-6 rounded-full bg-rose-600 text-white text-[10px] flex items-center justify-center"><i class="fa-solid fa-xmark"></i></button>` : ''}
                         </div>`).join('')}</div>`
                     : (viewingSavedRecord && q.imageCount > 0
@@ -4144,7 +4289,7 @@ NGUYÊN TẮC CHẤM THEO Ý (BẮT BUỘC TUÂN THỦ):
                 return;
             }
             if (!currentExam || currentExam.finished || isReviewMode) {
-                goHome(currentExam ? currentExam.student : null);
+                window.goHome(currentExam ? currentExam.student : null);
                 return;
             }
             openModal({
@@ -4152,7 +4297,7 @@ NGUYÊN TẮC CHẤM THEO Ý (BẮT BUỘC TUÂN THỦ):
                 bodyHtml: '<p>Bài làm hiện tại sẽ không được lưu.</p>',
                 actions: [
                     { label: 'Tiếp tục làm', className: 'px-4 py-2 rounded-xl bg-slate-100 text-slate-700 font-semibold text-sm', onClick: closeModal },
-                    { label: 'Thoát', className: 'px-4 py-2 rounded-xl bg-rose-600 text-white font-semibold text-sm', onClick: () => { closeModal(); goHome(null); } }
+                    { label: 'Thoát', className: 'px-4 py-2 rounded-xl bg-rose-600 text-white font-semibold text-sm', onClick: () => { closeModal(); window.goHome(null); } }
                 ]
             });
         };
@@ -4171,9 +4316,13 @@ NGUYÊN TẮC CHẤM THEO Ý (BẮT BUỘC TUÂN THỦ):
         };
 
         // Init
-        window.addEventListener('load', () => {
+        if (document.readyState === 'complete') {
             initFirebase();
-        });
+        } else {
+            window.addEventListener('load', () => {
+                initFirebase();
+            });
+        }
     </script>
 </body>
 </html>
