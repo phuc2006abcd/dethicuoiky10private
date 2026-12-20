@@ -2013,6 +2013,7 @@
             p3.forEach(item => { item.userInput = ['', '', '', '']; item.locked = false; item.isCorrect = false; });
 
             // Phần IV: 3 câu Tự luận chọn ngẫu nhiên từ 4 chuyên đề, mỗi chuyên đề có 2 dạng khác nhau!
+            // Mỗi ý đều có tiêu chí "Có ý" (+0,125đ) và "Đủ ý" (+0,25đ) để chấm sát quá trình làm bài
             const essayTopicBuilders = [
                 // Chuyên đề 1: Tập hợp (2 dạng)
                 () => pickFresh('td_essay_set', [
@@ -2024,10 +2025,34 @@
                             question: `Cho $A = [${a}; ${b})$ và $B = (${c}; ${d}]$. Tìm và biểu diễn trên trục số: $A \\cap B$, $A \\cup B$, $A \\setminus B$, $C_{\\mathbb{R}}B$.`,
                             rubric: `1) A ∩ B = (${c}; ${b}) (0,25đ). 2) A ∪ B = [${a}; ${d}] (0,25đ). 3) A \\ B = [${a}; ${c}] (0,25đ). 4) C_R(B) = (-∞; ${c}] ∪ (${d}; +∞) (0,25đ).`,
                             checkpoints: [
-                                { label: `$A \\cap B = (${c}; ${b})$`, pts: 0.25, passed: false, match: (t) => pairRe(c, b).test(t) },
-                                { label: `$A \\cup B = [${a}; ${d}]$`, pts: 0.25, passed: false, match: (t) => pairRe(a, d).test(t) },
-                                { label: `$A \\setminus B = [${a}; ${c}]$`, pts: 0.25, passed: false, match: (t) => pairRe(a, c).test(t) },
-                                { label: `$C_{\\mathbb{R}}B = (-\\infty; ${c}] \\cup (${d}; +\\infty)$`, pts: 0.25, passed: false, match: (t) => (t.includes('∞') || /oo|vc|vo cuc|cr|c_r/.test(t)) && t.includes(String(c)) && t.includes(String(d)) }
+                                {
+                                    label: `$A \\cap B = (${c}; ${b})$`,
+                                    ideaDesc: `Biểu diễn đúng A, B trên trục số hoặc xác định đúng phần chung / 1 đầu mút của A ∩ B dù nhầm dấu ngoặc`,
+                                    pts: 0.25, partialPts: 0.125, status: 'none', reason: '',
+                                    matchFull: (t) => pairRe(c, b).test(t),
+                                    matchIdea: (t) => /giao|cap|a\s*n\s*b/.test(t) || (t.includes(String(c)) && t.includes(String(b))) || (t.includes(String(a)) && t.includes(String(b)))
+                                },
+                                {
+                                    label: `$A \\cup B = [${a}; ${d}]$`,
+                                    ideaDesc: `Biết lấy hợp hai tập hợp hoặc xác định đúng một đầu mút của A ∪ B dù nhầm dấu ngoặc`,
+                                    pts: 0.25, partialPts: 0.125, status: 'none', reason: '',
+                                    matchFull: (t) => pairRe(a, d).test(t),
+                                    matchIdea: (t) => /hop|cup|a\s*u\s*b/.test(t) || (t.includes(String(a)) && t.includes(String(d)))
+                                },
+                                {
+                                    label: `$A \\setminus B = [${a}; ${c}]$`,
+                                    ideaDesc: `Hiểu phép hiệu A \\ B (thuộc A không thuộc B) hoặc ra đúng khoảng nhưng nhầm ngoặc tròn/vuông tại ${c}`,
+                                    pts: 0.25, partialPts: 0.125, status: 'none', reason: '',
+                                    matchFull: (t) => pairRe(a, c).test(t),
+                                    matchIdea: (t) => /hieu|a\s*\\\s*b/.test(t) || (t.includes(String(a)) && t.includes(String(c)))
+                                },
+                                {
+                                    label: `$C_{\\mathbb{R}}B = (-\\infty; ${c}] \\cup (${d}; +\\infty)$`,
+                                    ideaDesc: `Viết được C_R(B) = R \\ B hoặc tìm đúng ít nhất một nhánh (-∞; ${c}] hay (${d}; +∞)`,
+                                    pts: 0.25, partialPts: 0.125, status: 'none', reason: '',
+                                    matchFull: (t) => (t.includes('∞') || /oo|vc|vo cuc|cr|c_r/.test(t)) && t.includes(String(c)) && t.includes(String(d)),
+                                    matchIdea: (t) => /cr|c_r|r\s*\\\s*b|phan bu|oo|∞|vc/.test(t)
+                                }
                             ],
                             solutionHtml: `<ul class="list-disc pl-5 space-y-1">
                                 <li>$A \\cap B = (${c}; ${b})$ (0,25đ)</li>
@@ -2043,12 +2068,36 @@
                         return {
                             topic: 'Tập hợp',
                             question: `Cho $A = [-2; 5]$ và $B = (m - 1; m + ${k}]$. a) Tìm $A \\cap B$ khi $m = 3$. b) Tìm $m$ để $B \\subset A$. c) Tìm $m$ để $A \\cap B = \\emptyset$.`,
-                            rubric: `1) Khi m=3: B=(2; ${3 + k}] => A ∩ B = (2; 5] (0,25đ). 2) B ⊂ A <=> -1 ≤ m ≤ ${maxM} (0,5đ). 3) A ∩ B = ∅ <=> m < ${minEmpty} hoặc m ≥ 6 (0,25đ).`,
+                            rubric: `1) Khi m=3: B=(2; ${3 + k}] => A ∩ B = (2; 5] (0,25đ). 2) Lập hệ điều kiện B ⊂ A: m-1 ≥ -2 và m+${k} ≤ 5 (0,25đ). 3) Giải ra -1 ≤ m ≤ ${maxM} (0,25đ). 4) A ∩ B = ∅ <=> m < ${minEmpty} hoặc m ≥ 6 (0,25đ).`,
                             checkpoints: [
-                                { label: `Khi $m = 3$: $B = (2; ${3 + k}] \\Rightarrow A \\cap B = (2; 5]$`, pts: 0.25, passed: false, match: (t) => /2[\s;,]{1,3}5/.test(t) },
-                                { label: `Lập hệ điều kiện $B \\subset A$: $m - 1 \\ge -2$ và $m + ${k} \\le 5$`, pts: 0.25, passed: false, match: (t) => /-?1/.test(t) && t.includes(String(maxM)) },
-                                { label: `Kết luận $-1 \\le m \\le ${maxM}$`, pts: 0.25, passed: false, match: (t) => new RegExp(`-1.*${maxM}`).test(t) },
-                                { label: `$A \\cap B = \\emptyset \\Leftrightarrow m < ${minEmpty}$ hoặc $m \\ge 6$`, pts: 0.25, passed: false, match: (t) => t.includes(String(Math.abs(minEmpty))) && t.includes('6') }
+                                {
+                                    label: `Khi $m = 3$: $B = (2; ${3 + k}] \\Rightarrow A \\cap B = (2; 5]$`,
+                                    ideaDesc: `Thay được m = 3 tìm ra tập B = (2; ${3 + k}] dù chưa lấy giao hoặc nhầm ngoặc`,
+                                    pts: 0.25, partialPts: 0.125, status: 'none', reason: '',
+                                    matchFull: (t) => /2[\s;,]{1,3}5/.test(t),
+                                    matchIdea: (t) => new RegExp(`2[\\s;,]{1,3}${3 + k}`).test(t) || /m\s*=\s*3/.test(t)
+                                },
+                                {
+                                    label: `Lập điều kiện $B \\subset A$: $m - 1 \\ge -2$ và $m + ${k} \\le 5$`,
+                                    ideaDesc: `Viết đúng ít nhất một bất đẳng thức điều kiện m - 1 ≥ -2 hoặc m + ${k} ≤ 5`,
+                                    pts: 0.25, partialPts: 0.125, status: 'none', reason: '',
+                                    matchFull: (t) => /-?1/.test(t) && t.includes(String(maxM)),
+                                    matchIdea: (t) => /m\s*-\s*1|m\s*\+\s*[23]|-2|<=|>=/.test(t)
+                                },
+                                {
+                                    label: `Giải hệ kết luận $-1 \\le m \\le ${maxM}$`,
+                                    ideaDesc: `Giải đúng một nhánh (m ≥ -1 hoặc m ≤ ${maxM}) dù chưa gộp kết quả`,
+                                    pts: 0.25, partialPts: 0.125, status: 'none', reason: '',
+                                    matchFull: (t) => new RegExp(`-1.*${maxM}`).test(t),
+                                    matchIdea: (t) => t.includes('-1') || new RegExp(`m\\s*<=?\\s*${maxM}`).test(t)
+                                },
+                                {
+                                    label: `$A \\cap B = \\emptyset \\Leftrightarrow m < ${minEmpty}$ hoặc $m \\ge 6$`,
+                                    ideaDesc: `Lập đúng điều kiện m + ${k} < -2 hoặc m - 1 ≥ 5, hoặc giải ra đúng 1 trong 2 nhánh`,
+                                    pts: 0.25, partialPts: 0.125, status: 'none', reason: '',
+                                    matchFull: (t) => t.includes(String(Math.abs(minEmpty))) && t.includes('6'),
+                                    matchIdea: (t) => t.includes(String(Math.abs(minEmpty))) || /\b6\b/.test(t) || /rong|empty/.test(t)
+                                }
                             ],
                             solutionHtml: `<ul class="list-disc pl-5 space-y-1">
                                 <li>a) Với $m = 3$: $B = (2; ${3 + k}] \\Rightarrow A \\cap B = (2; 5]$ (0,25đ).</li>
@@ -2067,15 +2116,39 @@
                         return {
                             topic: 'Miền nghiệm',
                             question: `Biểu diễn miền nghiệm của hệ $\\begin{cases} x \\ge 0, y \\ge 0 \\\\ x + y \\le ${c1} \\\\ x \\le ${c2} \\end{cases}$ và tìm giá trị lớn nhất của $F(x; y) = 2x + 5y$.`,
-                            rubric: `1) Vẽ đúng miền tứ giác OABC với các đường bờ x=0, y=0, x+y=${c1}, x=${c2} (0,5đ). 2) Tọa độ 4 đỉnh O(0;0), A(${c2};0), B(${c2};${yB}), C(0;${c1}) (0,25đ). 3) Kết luận max F = ${fC} tại C(0;${c1}) (0,25đ).`,
+                            rubric: `1) Vẽ đường bờ & miền nghiệm tứ giác OABC (0,25đ). 2) Tọa độ 4 đỉnh O(0;0), A(${c2};0), B(${c2};${yB}), C(0;${c1}) (0,25đ). 3) Tính F(x;y) tại các đỉnh (0,25đ). 4) Kết luận max F = ${fC} tại C(0;${c1}) (0,25đ).`,
                             checkpoints: [
-                                { label: `Biểu diễn đúng miền nghiệm tứ giác $OABC$`, pts: 0.25, passed: false, match: (t) => /oabc|mien|nghiem|ox|oy/.test(t) || t.includes(`x+y=${c1}`) },
-                                { label: `Tọa độ các đỉnh $O(0;0), A(${c2};0), B(${c2};${yB}), C(0;${c1})$`, pts: 0.25, passed: false, match: (t) => new RegExp(`${c2}[\\s;,]{1,3}${yB}`).test(t) },
-                                { label: `Tính giá trị $F$ tại các đỉnh ($F(A)=${fA}, F(B)=${fB}$)`, pts: 0.25, passed: false, match: (t) => new RegExp(`\\b${fB}\\b`).test(t) || new RegExp(`\\b${fA}\\b`).test(t) },
-                                { label: `Kết luận $\\max F = ${fC}$ tại $C(0;${c1})$`, pts: 0.25, passed: false, match: (t) => new RegExp(`\\b${fC}\\b`).test(t) }
+                                {
+                                    label: `Biểu diễn đường bờ & miền nghiệm tứ giác $OABC$`,
+                                    ideaDesc: `Vẽ hệ trục Oxy và vẽ được ít nhất một đường thẳng bờ (x + y = ${c1} hoặc x = ${c2})`,
+                                    pts: 0.25, partialPts: 0.125, status: 'none', reason: '',
+                                    matchFull: (t) => /oabc|mien|nghiem/.test(t) && (t.includes(String(c1)) || t.includes(String(c2))),
+                                    matchIdea: (t) => /oabc|mien|nghiem|ox|oy|x\s*\+\s*y/.test(t) || t.includes(String(c1)) || t.includes(String(c2))
+                                },
+                                {
+                                    label: `Tọa độ các đỉnh $O(0;0), A(${c2};0), B(${c2};${yB}), C(0;${c1})$`,
+                                    ideaDesc: `Xác định đúng ít nhất 2 đỉnh của miền nghiệm hoặc lập đúng hệ tìm giao điểm B`,
+                                    pts: 0.25, partialPts: 0.125, status: 'none', reason: '',
+                                    matchFull: (t) => new RegExp(`${c2}[\\s;,]{1,3}${yB}`).test(t),
+                                    matchIdea: (t) => new RegExp(`${c2}[\\s;,]{1,3}0|0[\\s;,]{1,3}${c1}`).test(t)
+                                },
+                                {
+                                    label: `Tính giá trị $F(x;y) = 2x + 5y$ tại các đỉnh ($F(A)=${fA}, F(B)=${fB}$)`,
+                                    ideaDesc: `Biết thay tọa độ đỉnh vào F = 2x + 5y (dù thiếu đỉnh hoặc tính nhầm phép nhân/cộng)`,
+                                    pts: 0.25, partialPts: 0.125, status: 'none', reason: '',
+                                    matchFull: (t) => new RegExp(`\\b${fB}\\b`).test(t) || new RegExp(`\\b${fA}\\b`).test(t),
+                                    matchIdea: (t) => /f\s*\(|2x\s*\+\s*5y/.test(t)
+                                },
+                                {
+                                    label: `Kết luận $\\max F = ${fC}$ tại $C(0;${c1})$`,
+                                    ideaDesc: `Có so sánh các giá trị F tại các đỉnh hoặc chỉ đúng đỉnh đạt max là C(0;${c1})`,
+                                    pts: 0.25, partialPts: 0.125, status: 'none', reason: '',
+                                    matchFull: (t) => new RegExp(`\\b${fC}\\b`).test(t),
+                                    matchIdea: (t) => /max|lon nhat/.test(t)
+                                }
                             ],
-                            solutionHtml: `<p>1) Miền nghiệm là tứ giác $OABC$ với $O(0;0), A(${c2};0), B(${c2};${yB}), C(0;${c1})$ (0,75đ).</p>
-                            <p>2) $F(0;0)=0, F(A)=${fA}, F(B)=${fB}, F(C)=${fC} \\Rightarrow \\max F = ${fC}$ (0,25đ).</p>`
+                            solutionHtml: `<p>1) Miền nghiệm là tứ giác $OABC$ với $O(0;0), A(${c2};0), B(${c2};${yB}), C(0;${c1})$ (0,5đ).</p>
+                            <p>2) $F(0;0)=0, F(A)=${fA}, F(B)=${fB}, F(C)=${fC} \\Rightarrow \\max F = ${fC}$ (0,5đ).</p>`
                         };
                     },
                     () => {
@@ -2084,12 +2157,36 @@
                         return {
                             topic: 'Miền nghiệm',
                             question: `Một xưởng sản xuất tối đa $${maxTotal}$ sản phẩm gồm loại A và loại B trong tuần với tối đa $${maxHours}$ giờ công. Biết mỗi sản phẩm A cần 2 giờ công (lãi 3 triệu), mỗi sản phẩm B cần 1 giờ công (lãi 2 triệu). Lập hệ bất phương trình, biểu diễn miền nghiệm và tìm phương án để lãi lớn nhất.`,
-                            rubric: `1) Hệ x≥0, y≥0, x+y≤${maxTotal}, 2x+y≤${maxHours} và F=3x+2y (0,25đ). 2) Vẽ đúng miền tứ giác OABC (0,25đ). 3) Đỉnh O(0;0), A(${7 * k};0), B(${xOpt};${yOpt}), C(0;${maxTotal}) (0,25đ). 4) Kết luận lãi max = ${maxProfit} triệu khi làm ${xOpt} SP A và ${yOpt} SP B (0,25đ).`,
+                            rubric: `1) Hệ x≥0, y≥0, x+y≤${maxTotal}, 2x+y≤${maxHours} và F=3x+2y (0,25đ). 2) Vẽ đúng miền tứ giác OABC (0,25đ). 3) Đỉnh O(0;0), A(${7 * k};0), B(${xOpt};${yOpt}), C(0;${maxTotal}) (0,25đ). 4) Kết luận lãi max = ${maxProfit} triệu tại (${xOpt}; ${yOpt}) (0,25đ).`,
                             checkpoints: [
-                                { label: `Lập đúng hệ $x+y \\le ${maxTotal}, 2x+y \\le ${maxHours}, x,y \\ge 0$ và $F = 3x + 2y$`, pts: 0.25, passed: false, match: (t) => t.includes(String(maxTotal)) && t.includes(String(maxHours)) },
-                                { label: `Biểu diễn đúng miền nghiệm tứ giác $OABC$`, pts: 0.25, passed: false, match: (t) => /oabc|mien|nghiem|ox|oy/.test(t) },
-                                { label: `Tìm đúng giao điểm $B(${xOpt}; ${yOpt})$ và các đỉnh`, pts: 0.25, passed: false, match: (t) => new RegExp(`${xOpt}[\\s;,]{1,3}${yOpt}`).test(t) },
-                                { label: `Kết luận lãi lớn nhất $${maxProfit}$ triệu tại $(${xOpt}; ${yOpt})$`, pts: 0.25, passed: false, match: (t) => new RegExp(`\\b${maxProfit}\\b`).test(t) }
+                                {
+                                    label: `Lập hệ $x+y \\le ${maxTotal}, 2x+y \\le ${maxHours}, x,y \\ge 0$ và $F = 3x + 2y$`,
+                                    ideaDesc: `Gọi đúng ẩn x, y ≥ 0 và lập được ít nhất 1 bất phương trình hoặc hàm mục tiêu F = 3x + 2y`,
+                                    pts: 0.25, partialPts: 0.125, status: 'none', reason: '',
+                                    matchFull: (t) => t.includes(String(maxTotal)) && t.includes(String(maxHours)),
+                                    matchIdea: (t) => /3x\s*\+\s*2y|2x\s*\+\s*y|x\s*\+\s*y/.test(t) || t.includes(String(maxTotal)) || t.includes(String(maxHours))
+                                },
+                                {
+                                    label: `Biểu diễn đúng miền nghiệm tứ giác $OABC$`,
+                                    ideaDesc: `Vẽ hệ trục tọa độ và vẽ được ít nhất một đường thẳng bờ của hệ`,
+                                    pts: 0.25, partialPts: 0.125, status: 'none', reason: '',
+                                    matchFull: (t) => /oabc|mien|nghiem/.test(t),
+                                    matchIdea: (t) => /ox|oy|d1|d2|duong/.test(t)
+                                },
+                                {
+                                    label: `Tìm đúng giao điểm $B(${xOpt}; ${yOpt})$ và các đỉnh`,
+                                    ideaDesc: `Lập đúng hệ phương trình tìm giao điểm B hoặc xác định đúng ít nhất 2 đỉnh`,
+                                    pts: 0.25, partialPts: 0.125, status: 'none', reason: '',
+                                    matchFull: (t) => new RegExp(`${xOpt}[\\s;,]{1,3}${yOpt}`).test(t),
+                                    matchIdea: (t) => new RegExp(`${7 * k}[\\s;,]{1,3}0|0[\\s;,]{1,3}${maxTotal}`).test(t)
+                                },
+                                {
+                                    label: `Tính $F$ & kết luận lãi lớn nhất $${maxProfit}$ triệu tại $(${xOpt}; ${yOpt})$`,
+                                    ideaDesc: `Có thay tọa độ đỉnh vào hàm lợi nhuận F = 3x + 2y dù tính nhầm hoặc chưa kết luận`,
+                                    pts: 0.25, partialPts: 0.125, status: 'none', reason: '',
+                                    matchFull: (t) => new RegExp(`\\b${maxProfit}\\b`).test(t),
+                                    matchIdea: (t) => /max|lon nhat|f\s*\(/.test(t) || new RegExp(`\\b${21 * k}\\b|\\b${20 * k}\\b`).test(t)
+                                }
                             ],
                             solutionHtml: `<p>1) Hệ: $x \\ge 0, y \\ge 0, x + y \\le ${maxTotal}, 2x + y \\le ${maxHours}$; hàm mục tiêu $F = 3x + 2y$ (0,25đ).</p>
                             <p>2) Miền nghiệm là tứ giác $OABC$ với $O(0;0), A(${7 * k};0), B(${xOpt};${yOpt}), C(0;${maxTotal})$ (0,5đ).</p>
@@ -2111,10 +2208,34 @@
                             question: `Cho tam giác $ABC$ có $AC = ${s.b}, AB = ${s.c}, \\widehat{A} = ${s.A}^\\circ$. Tính cạnh $BC$, diện tích $S$, đường cao $h_a$ và bán kính ngoại tiếp $R$.`,
                             rubric: `1) BC = ${s.a} (0,25đ). 2) S = ${s.S} (0,25đ). 3) h_a = ${s.ha} (0,25đ). 4) R = ${s.R} (0,25đ).`,
                             checkpoints: [
-                                { label: `Cạnh $a = BC = ${s.a}$`, pts: 0.25, passed: false, match: (t) => new RegExp(`\\b${s.a}\\b|\\b${s.a2}\\b`).test(t) },
-                                { label: `Diện tích $S = ${s.S}$`, pts: 0.25, passed: false, match: (t) => s.sDec.test(t) || (new RegExp(`\\b${s.sCoeff}\\b`).test(t) && /3|sqrt|v3|√/.test(t)) },
-                                { label: `Đường cao $h_a = ${s.ha}$`, pts: 0.25, passed: false, match: (t) => s.haDec.test(t) || (new RegExp(`\\b${s.haNum}\\b`).test(t) && new RegExp(`\\b${s.haDen}\\b`).test(t)) },
-                                { label: `Bán kính ngoại tiếp $R = ${s.R}$`, pts: 0.25, passed: false, match: (t) => s.rDec.test(t) || (/r\s*=/.test(t) && new RegExp(`\\b${s.rNum}\\b`).test(t)) }
+                                {
+                                    label: `Cạnh $a = BC = ${s.a}$`,
+                                    ideaDesc: `Viết đúng công thức định lí côsin BC² = AB² + AC² - 2·AB·AC·cosA hoặc thay số đúng dù chưa ra ${s.a}`,
+                                    pts: 0.25, partialPts: 0.125, status: 'none', reason: '',
+                                    matchFull: (t) => new RegExp(`\\b${s.a}\\b|\\b${s.a2}\\b`).test(t),
+                                    matchIdea: (t) => /cos|bc|a\^?2/.test(t) || (t.includes(String(s.b)) && t.includes(String(s.c)))
+                                },
+                                {
+                                    label: `Diện tích $S = ${s.S}$`,
+                                    ideaDesc: `Viết đúng công thức S = (1/2)·b·c·sinA hoặc thay số đúng dù tính nhầm kết quả`,
+                                    pts: 0.25, partialPts: 0.125, status: 'none', reason: '',
+                                    matchFull: (t) => s.sDec.test(t) || (new RegExp(`\\b${s.sCoeff}\\b`).test(t) && /3|sqrt|v3|√/.test(t)),
+                                    matchIdea: (t) => /sin|1\s*\/\s*2|0[.,]5|s\s*=/.test(t)
+                                },
+                                {
+                                    label: `Đường cao $h_a = ${s.ha}$`,
+                                    ideaDesc: `Viết đúng công thức h_a = 2S/a (hoặc S = (1/2)a·h_a) dù thay số sai theo bước trước hoặc chưa rút gọn`,
+                                    pts: 0.25, partialPts: 0.125, status: 'none', reason: '',
+                                    matchFull: (t) => s.haDec.test(t) || (new RegExp(`\\b${s.haNum}\\b`).test(t) && new RegExp(`\\b${s.haDen}\\b`).test(t)),
+                                    matchIdea: (t) => /h_?a|2s\s*\/|2\s*\.\s*s/.test(t)
+                                },
+                                {
+                                    label: `Bán kính ngoại tiếp $R = ${s.R}$`,
+                                    ideaDesc: `Viết đúng công thức R = a/(2sinA) hoặc R = abc/(4S) dù chưa rút gọn hoặc tính nhầm`,
+                                    pts: 0.25, partialPts: 0.125, status: 'none', reason: '',
+                                    matchFull: (t) => s.rDec.test(t) || (/r\s*=/.test(t) && new RegExp(`\\b${s.rNum}\\b`).test(t)),
+                                    matchIdea: (t) => /2\s*sin|4\s*s|\br\s*=/.test(t)
+                                }
                             ],
                             solutionHtml: `<ul class="list-disc pl-5 space-y-1">
                                 <li>$a = BC = ${s.a}$ (0,25đ)</li>
@@ -2135,10 +2256,34 @@
                             question: `Cho tam giác $ABC$ có ba cạnh $a = ${s.a}, b = ${s.b}, c = ${s.c}$. Tính $\\cos A$, diện tích $S$, bán kính đường tròn nội tiếp $r$ và độ dài trung tuyến $m_a$.`,
                             rubric: `1) cos A = ${s.cosStr} (0,25đ). 2) S = ${s.S} (0,25đ). 3) r = ${s.r} (0,25đ). 4) m_a = ${s.maStr} (0,25đ).`,
                             checkpoints: [
-                                { label: `$\\cos A = ${s.cosStr}$`, pts: 0.25, passed: false, match: (t) => s.cosRe.test(t) },
-                                { label: `Diện tích $S = ${s.S}$ (Heron với $p = ${s.p}$)`, pts: 0.25, passed: false, match: (t) => new RegExp(`\\b${s.S}\\b`).test(t) },
-                                { label: `Bán kính nội tiếp $r = ${s.r}$`, pts: 0.25, passed: false, match: (t) => new RegExp(s.r.replace('{,}', '[.,]')).test(t) },
-                                { label: `Độ dài trung tuyến $m_a = ${s.maStr}$`, pts: 0.25, passed: false, match: (t) => s.maRe.test(t) }
+                                {
+                                    label: `$\\cos A = ${s.cosStr}$`,
+                                    ideaDesc: `Viết đúng công thức cosA = (b² + c² - a²)/(2bc) hoặc thay số đúng dù tính nhầm`,
+                                    pts: 0.25, partialPts: 0.125, status: 'none', reason: '',
+                                    matchFull: (t) => s.cosRe.test(t),
+                                    matchIdea: (t) => /cos|2bc/.test(t) || (t.includes(String(s.b)) && t.includes(String(s.c)))
+                                },
+                                {
+                                    label: `Diện tích $S = ${s.S}$ (Heron với $p = ${s.p}$)`,
+                                    ideaDesc: `Tính đúng nửa chu vi p = ${s.p} hoặc viết đúng công thức Heron S = √(p(p-a)(p-b)(p-c))`,
+                                    pts: 0.25, partialPts: 0.125, status: 'none', reason: '',
+                                    matchFull: (t) => new RegExp(`\\b${s.S}\\b`).test(t),
+                                    matchIdea: (t) => new RegExp(`\\b${s.p}\\b`).test(t) || /p\s*\(|heron|s\s*=/.test(t)
+                                },
+                                {
+                                    label: `Bán kính nội tiếp $r = ${s.r}$`,
+                                    ideaDesc: `Viết đúng công thức r = S/p (hoặc S = p·r) dù chưa ra kết quả hoặc tính sai`,
+                                    pts: 0.25, partialPts: 0.125, status: 'none', reason: '',
+                                    matchFull: (t) => new RegExp(s.r.replace('{,}', '[.,]')).test(t),
+                                    matchIdea: (t) => /s\s*\/\s*p|p\s*\.\s*r|\br\s*=/.test(t)
+                                },
+                                {
+                                    label: `Độ dài trung tuyến $m_a = ${s.maStr}$`,
+                                    ideaDesc: `Viết đúng công thức m_a² = (2(b²+c²)-a²)/4 hoặc thay số đúng dù chưa khai căn`,
+                                    pts: 0.25, partialPts: 0.125, status: 'none', reason: '',
+                                    matchFull: (t) => s.maRe.test(t),
+                                    matchIdea: (t) => /m_?a|trung tuyen|\/\s*4/.test(t)
+                                }
                             ],
                             solutionHtml: `<ul class="list-disc pl-5 space-y-1">
                                 <li>$\\cos A = \\dfrac{b^2+c^2-a^2}{2bc} = ${s.cosStr}$ (0,25đ)</li>
@@ -2158,12 +2303,36 @@
                         return {
                             topic: 'Vectơ & Tọa độ',
                             question: `Trong $Oxy$, cho $A(${A[0]}; ${A[1]}), B(${B[0]}; ${B[1]}), C(${C[0]}; ${C[1]})$. a) Tính $AB, AC$ và $\\cos\\widehat{BAC}$. b) Tìm $D$ để $ABCD$ là hình bình hành.`,
-                            rubric: `1) AB = (-3;4) => AB=5, AC = (3;4) => AC=5 (0,25đ). 2) cos(BAC) = 7/25 (0,25đ). 3) AB = DC (0,25đ). 4) D(${D[0]}; ${D[1]}) (0,25đ).`,
+                            rubric: `1) AB = (-3;4) => AB=5, AC = (3;4) => AC=5 (0,25đ). 2) cos(BAC) = 7/25 (0,25đ). 3) Lập điều kiện AB = DC hoặc AD = BC (0,25đ). 4) Tìm ra D(${D[0]}; ${D[1]}) (0,25đ).`,
                             checkpoints: [
-                                { label: `Tính đúng $AB = 5$ và $AC = 5$`, pts: 0.25, passed: false, match: (t) => /\b5\b/.test(t) && (/3[\s;,]{1,3}4/.test(t) || /\b25\b/.test(t)) },
-                                { label: `Tính đúng $\\cos\\widehat{BAC} = \\dfrac{7}{25}$`, pts: 0.25, passed: false, match: (t) => /7\s*\/\s*25|0[.,]28/.test(t) || (/\b7\b/.test(t) && /\b25\b/.test(t)) },
-                                { label: `Lập đúng điều kiện $\\overrightarrow{AB} = \\overrightarrow{DC}$`, pts: 0.25, passed: false, match: (t) => /dc|bc|ad/.test(t) || new RegExp(`\\b${D[0]}\\b`).test(t) },
-                                { label: `Tìm đúng $D(${D[0]}; ${D[1]})$`, pts: 0.25, passed: false, match: (t) => new RegExp(`(?<!\\d)${D[0]}[\\s;,]{1,3}${D[1]}(?!\\d)`).test(t) }
+                                {
+                                    label: `Tính $\\overrightarrow{AB}, \\overrightarrow{AC}$ và $AB = 5, AC = 5$`,
+                                    ideaDesc: `Tính đúng tọa độ ít nhất 1 vectơ AB=(-3;4) hoặc AC=(3;4), hoặc viết đúng công thức tính độ dài`,
+                                    pts: 0.25, partialPts: 0.125, status: 'none', reason: '',
+                                    matchFull: (t) => /\b5\b/.test(t) && (/3[\s;,]{1,3}4/.test(t) || /\b25\b/.test(t)),
+                                    matchIdea: (t) => /3[\s;,]{1,3}4|ab\s*=|ac\s*=|\b25\b/.test(t)
+                                },
+                                {
+                                    label: `Tính $\\cos\\widehat{BAC} = \\dfrac{7}{25}$`,
+                                    ideaDesc: `Viết đúng công thức cos(BAC) = (AB·AC)/(|AB|·|AC|) hoặc tính đúng tích vô hướng AB·AC = 7`,
+                                    pts: 0.25, partialPts: 0.125, status: 'none', reason: '',
+                                    matchFull: (t) => /7\s*\/\s*25|0[.,]28/.test(t),
+                                    matchIdea: (t) => /cos|bac|\b7\b/.test(t)
+                                },
+                                {
+                                    label: `Lập điều kiện hình bình hành $\\overrightarrow{AB} = \\overrightarrow{DC}$`,
+                                    ideaDesc: `Nêu được điều kiện hai vectơ bằng nhau (AB = DC hoặc AD = BC) hoặc trung điểm AC trùng trung điểm BD`,
+                                    pts: 0.25, partialPts: 0.125, status: 'none', reason: '',
+                                    matchFull: (t) => /dc|ad\s*=\s*bc|trung diem/.test(t) || new RegExp(`\\b${D[0]}\\b`).test(t),
+                                    matchIdea: (t) => /hbh|hinh binh hanh|x_?d|y_?d/.test(t)
+                                },
+                                {
+                                    label: `Tìm đúng $D(${D[0]}; ${D[1]})$`,
+                                    ideaDesc: `Lập đúng hệ phương trình tọa độ tìm x_D, y_D hoặc tìm đúng 1 trong 2 tọa độ của D`,
+                                    pts: 0.25, partialPts: 0.125, status: 'none', reason: '',
+                                    matchFull: (t) => new RegExp(`(?<!\\d)${D[0]}[\\s;,]{1,3}${D[1]}(?!\\d)`).test(t),
+                                    matchIdea: (t) => new RegExp(`x_?d\\s*=\\s*${D[0]}|y_?d\\s*=\\s*${D[1]}`).test(t)
+                                }
                             ],
                             solutionHtml: `<p>a) $\\overrightarrow{AB}=(-3;4) \\Rightarrow AB=5$; $\\overrightarrow{AC}=(3;4) \\Rightarrow AC=5$ (0,25đ). $\\cos\\widehat{BAC} = \\dfrac{-9+16}{25} = \\dfrac{7}{25}$ (0,25đ).</p>
                             <p>b) $\\overrightarrow{AB} = \\overrightarrow{DC} \\Rightarrow D(${D[0]}; ${D[1]})$ (0,5đ).</p>`
@@ -2178,10 +2347,34 @@
                             question: `Trong $Oxy$, cho $A(${A[0]}; ${A[1]}), B(${B[0]}; ${B[1]}), C(${C[0]}; ${C[1]})$. a) Chứng minh $\\triangle ABC$ vuông tại $A$ và tính diện tích. b) Tìm tọa độ trọng tâm $G$ của $\\triangle ABC$ và điểm $E$ sao cho $\\overrightarrow{AE} = 2\\overrightarrow{AB} - \\overrightarrow{AC}$.`,
                             rubric: `1) AB=(${3 * k};${3 * k}), AC=(${-3 * k};${3 * k}), AB·AC=0 => vuông tại A (0,25đ). 2) S = ${S} (0,25đ). 3) G(${G[0]}; ${G[1]}) (0,25đ). 4) E(${E[0]}; ${E[1]}) (0,25đ).`,
                             checkpoints: [
-                                { label: `Chứng minh $\\overrightarrow{AB}\\cdot\\overrightarrow{AC} = 0 \\Rightarrow$ vuông tại $A$`, pts: 0.25, passed: false, match: (t) => /vuong|0/.test(t) && t.includes(String(3 * k)) },
-                                { label: `Tính đúng diện tích $S = ${S}$`, pts: 0.25, passed: false, match: (t) => new RegExp(`\\b${S}\\b`).test(t) },
-                                { label: `Tìm đúng trọng tâm $G(${G[0]}; ${G[1]})$`, pts: 0.25, passed: false, match: (t) => new RegExp(`(?<!\\d)${String(G[0]).replace('-', '[-−]?')}[\\s;,]{1,3}${String(G[1]).replace('-', '[-−]?')}(?!\\d)`).test(t) },
-                                { label: `Tìm đúng điểm $E(${E[0]}; ${E[1]})$`, pts: 0.25, passed: false, match: (t) => new RegExp(`(?<!\\d)${String(E[0]).replace('-', '[-−]?')}[\\s;,]{1,3}${String(E[1]).replace('-', '[-−]?')}(?!\\d)`).test(t) }
+                                {
+                                    label: `Chứng minh $\\overrightarrow{AB}\\cdot\\overrightarrow{AC} = 0 \\Rightarrow$ vuông tại $A$`,
+                                    ideaDesc: `Tính đúng tọa độ AB hoặc AC, hoặc nêu đúng điều kiện vuông góc AB·AC = 0`,
+                                    pts: 0.25, partialPts: 0.125, status: 'none', reason: '',
+                                    matchFull: (t) => /vuong|0/.test(t) && t.includes(String(3 * k)),
+                                    matchIdea: (t) => /ab|ac|vuong/.test(t) || t.includes(String(3 * k))
+                                },
+                                {
+                                    label: `Tính đúng diện tích $S = ${S}$`,
+                                    ideaDesc: `Tính đúng độ dài AB, AC hoặc viết đúng công thức S = (1/2)AB·AC dù tính nhầm`,
+                                    pts: 0.25, partialPts: 0.125, status: 'none', reason: '',
+                                    matchFull: (t) => new RegExp(`\\b${S}\\b`).test(t),
+                                    matchIdea: (t) => /1\s*\/\s*2|s\s*=|ab\s*\.\s*ac/.test(t)
+                                },
+                                {
+                                    label: `Tìm đúng trọng tâm $G(${G[0]}; ${G[1]})$`,
+                                    ideaDesc: `Viết đúng công thức tọa độ trọng tâm G = ((xA+xB+xC)/3; (yA+yB+yC)/3) hoặc tính đúng 1 tọa độ`,
+                                    pts: 0.25, partialPts: 0.125, status: 'none', reason: '',
+                                    matchFull: (t) => new RegExp(`(?<!\\d)${String(G[0]).replace('-', '[-−]?')}[\\s;,]{1,3}${String(G[1]).replace('-', '[-−]?')}(?!\\d)`).test(t),
+                                    matchIdea: (t) => /\bg\b|\/\s*3|trong tam/.test(t)
+                                },
+                                {
+                                    label: `Tìm đúng điểm $E(${E[0]}; ${E[1]})$`,
+                                    ideaDesc: `Tính đúng 2AB - AC hoặc lập đúng hệ tìm tọa độ E từ AE = 2AB - AC`,
+                                    pts: 0.25, partialPts: 0.125, status: 'none', reason: '',
+                                    matchFull: (t) => new RegExp(`(?<!\\d)${String(E[0]).replace('-', '[-−]?')}[\\s;,]{1,3}${String(E[1]).replace('-', '[-−]?')}(?!\\d)`).test(t),
+                                    matchIdea: (t) => /ae|2ab|x_?e|y_?e/.test(t) || t.includes(String(9 * k))
+                                }
                             ],
                             solutionHtml: `<p>a) $\\overrightarrow{AB}=(${3 * k};${3 * k}), \\overrightarrow{AC}=(${-3 * k};${3 * k}) \\Rightarrow \\overrightarrow{AB}\\cdot\\overrightarrow{AC}=0 \\Rightarrow$ vuông tại $A$ (0,25đ). $AB=AC=${3 * k}\\sqrt{2} \\Rightarrow S = ${S}$ (0,25đ).</p>
                             <p>b) $G(${G[0]}; ${G[1]})$ (0,25đ). $\\overrightarrow{AE} = (${9 * k}; ${3 * k}) \\Rightarrow E(${E[0]}; ${E[1]})$ (0,25đ).</p>`
@@ -2553,21 +2746,49 @@
 
                 let fb = '';
                 if (q.aiLoading) {
-                    fb = `<div class="mt-3 text-xs font-semibold text-violet-600"><i class="fa-solid fa-spinner fa-spin mr-1.5"></i>Đang phân tích ảnh &amp; chấm điểm...</div>`;
+                    fb = `<div class="mt-3 text-xs font-semibold text-violet-600"><i class="fa-solid fa-spinner fa-spin mr-1.5"></i>Đang phân tích từng ý bài làm...</div>`;
                 } else if (q.aiGraded) {
-                    const isLocal = q.gradedBy === 'ocr';
-                    const checklistHtml = (isLocal && Array.isArray(q.checkpoints) && !isReviewMode)
+                    const checklistHtml = Array.isArray(q.checkpoints)
                         ? `<div class="pt-2 border-t border-violet-200/70 space-y-1.5">
-                                <div class="text-[11px] font-semibold text-violet-700">Đối chiếu từng ý barem (bấm để chỉnh nếu chữ viết tay khó nhận diện):</div>
-                                ${q.checkpoints.map((cp, cIdx) => `
-                                    <button type="button" onclick="toggleEssayCheckpoint(${idx}, ${cIdx})"
-                                        class="w-full text-left px-2.5 py-1.5 rounded-lg border text-xs flex items-center justify-between gap-2 transition ${cp.passed ? 'bg-emerald-50 border-emerald-300 text-emerald-900' : 'bg-white border-slate-200 text-slate-600 hover:border-violet-300'}">
-                                        <span class="flex items-center gap-2">
-                                            <i class="fa-solid ${cp.passed ? 'fa-square-check text-emerald-600' : 'fa-regular fa-square text-slate-400'}"></i>
-                                            <span>${cp.label}</span>
-                                        </span>
-                                        <span class="font-bold shrink-0">+${cp.pts.toFixed(2)}đ</span>
-                                    </button>`).join('')}
+                                <div class="flex items-center justify-between gap-2 text-[11px] font-semibold text-violet-700">
+                                    <span>Chấm theo từng ý barem:</span>
+                                    ${!isReviewMode ? `<span class="text-slate-500 font-normal">Bấm vào ý để chỉnh (0 → Có ý → Đủ ý)</span>` : ''}
+                                </div>
+                                ${q.checkpoints.map((cp, cIdx) => {
+                                    const st = cp.status || 'none';
+                                    const rowCls = st === 'full'
+                                        ? 'bg-emerald-50 border-emerald-300 text-emerald-950'
+                                        : st === 'partial'
+                                            ? 'bg-amber-50 border-amber-300 text-amber-950'
+                                            : 'bg-white border-slate-200 text-slate-600 hover:border-violet-300';
+                                    const iconCls = st === 'full'
+                                        ? 'fa-solid fa-circle-check text-emerald-600'
+                                        : st === 'partial'
+                                            ? 'fa-solid fa-circle-half-stroke text-amber-500'
+                                            : 'fa-regular fa-circle text-slate-300';
+                                    const pillTxt = st === 'full'
+                                        ? `Đủ ý +${fmtEssayPts(cp.pts)}`
+                                        : st === 'partial'
+                                            ? `Có ý +${fmtEssayPts(cp.partialPts || 0.125)}`
+                                            : '0đ';
+                                    const pillCls = st === 'full'
+                                        ? 'bg-emerald-600 text-white'
+                                        : st === 'partial'
+                                            ? 'bg-amber-500 text-white'
+                                            : 'bg-slate-100 text-slate-500';
+                                    return `
+                                    <button type="button" ${isReviewMode ? 'disabled' : ''} onclick="toggleEssayCheckpoint(${idx}, ${cIdx})"
+                                        class="w-full text-left px-3 py-2 rounded-xl border text-xs transition ${rowCls}">
+                                        <div class="flex items-center justify-between gap-2">
+                                            <span class="flex items-center gap-2 min-w-0">
+                                                <i class="${iconCls} shrink-0"></i>
+                                                <span class="font-medium">${cp.label}</span>
+                                            </span>
+                                            <span class="px-2 py-0.5 rounded-md font-bold text-[11px] shrink-0 ${pillCls}">${pillTxt}</span>
+                                        </div>
+                                        ${cp.reason ? `<div class="mt-1 pl-5 text-[11px] text-slate-600">${escapeHtml(cp.reason)}</div>` : ''}
+                                    </button>`;
+                                }).join('')}
                            </div>`
                         : '';
 
@@ -2575,7 +2796,7 @@
                     fb = `<div class="mt-3 space-y-2.5">
                             <div class="p-3.5 rounded-xl bg-violet-50 border border-violet-100 text-xs sm:text-sm space-y-2">
                                 <div class="flex flex-wrap items-center justify-between gap-2">
-                                    <div class="font-bold text-violet-900">Điểm: ${Number(q.aiScore || 0).toFixed(2)} / 1,00đ</div>
+                                    <div class="font-bold text-violet-900">Điểm: ${fmtEssayPts(q.aiScore || 0)} / 1,00đ</div>
                                     <div class="flex items-center gap-1.5">
                                         <span class="px-2 py-0.5 rounded-md bg-white text-violet-700 border border-violet-200 text-[11px] font-semibold">${badgeTxt}</span>
                                         ${!isReviewMode ? `<button type="button" onclick="retryGradeSingleEssay(${idx})" class="px-2 py-0.5 rounded-md bg-white hover:bg-violet-100 text-slate-600 border border-slate-200 text-[11px] font-semibold" title="Chấm lại"><i class="fa-solid fa-rotate-right"></i></button>` : ''}
@@ -2699,8 +2920,24 @@
         };
 
         // =========================================================================
-        // 7. ESSAY IMAGE UPLOAD & GEMINI AI GRADING
+        // 7. ESSAY IMAGE UPLOAD & STEP-BY-STEP AI GRADING
         // =========================================================================
+        function fmtEssayPts(val) {
+            const num = Math.round(Number(val || 0) * 1000) / 1000;
+            const hasThirdDecimal = Math.round(num * 1000) % 10 !== 0;
+            return num.toFixed(hasThirdDecimal ? 3 : 2).replace('.', ',') + 'đ';
+        }
+
+        function calcEssayScoreFromCheckpoints(checkpoints) {
+            if (!Array.isArray(checkpoints)) return 0;
+            const sum = checkpoints.reduce((s, cp) => {
+                if (cp.status === 'full') return s + (cp.pts ?? 0.25);
+                if (cp.status === 'partial') return s + (cp.partialPts ?? 0.125);
+                return s;
+            }, 0);
+            return Math.min(1, Math.round(sum * 1000) / 1000);
+        }
+
         function compressImageToDataURL(file) {
             return new Promise((resolve, reject) => {
                 const reader = new FileReader();
@@ -2709,7 +2946,7 @@
                     const img = new Image();
                     img.onerror = () => reject(new Error('Ảnh không hợp lệ'));
                     img.onload = () => {
-                        const maxDim = 1440;
+                        const maxDim = 1600;
                         let w = img.width, h = img.height;
                         if (w > maxDim || h > maxDim) {
                             const r = Math.min(maxDim / w, maxDim / h);
@@ -2718,7 +2955,7 @@
                         const canvas = document.createElement('canvas');
                         canvas.width = w; canvas.height = h;
                         canvas.getContext('2d').drawImage(img, 0, 0, w, h);
-                        resolve(canvas.toDataURL('image/jpeg', 0.85));
+                        resolve(canvas.toDataURL('image/jpeg', 0.90));
                     };
                     img.src = ev.target.result;
                 };
@@ -2772,12 +3009,13 @@
             return tesseractLoadPromise;
         }
 
+        // Tăng tương phản mềm theo độ sáng ảnh (không cắt nhị phân cứng làm mất nét bút chì/ánh sáng lệch)
         function analyzeAndEnhanceImage(dataUrl) {
             return new Promise((resolve) => {
                 const img = new Image();
                 img.onerror = () => resolve({ hasContent: false, canvas: null });
                 img.onload = () => {
-                    const maxW = 1200;
+                    const maxW = 1400;
                     let w = img.width, h = img.height;
                     if (w > maxW) { h = Math.round(h * (maxW / w)); w = maxW; }
                     const canvas = document.createElement('canvas');
@@ -2787,26 +3025,41 @@
 
                     const imgData = ctx.getImageData(0, 0, w, h);
                     const d = imgData.data;
-                    let sum = 0;
                     const totalPixels = w * h;
-                    for (let i = 0; i < d.length; i += 4) {
-                        const gray = 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2];
-                        sum += gray;
+                    const grays = new Uint8Array(totalPixels);
+                    let sum = 0;
+
+                    for (let i = 0, p = 0; i < d.length; i += 4, p++) {
+                        const g = Math.round(0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2]);
+                        grays[p] = g;
+                        sum += g;
                     }
                     const mean = sum / totalPixels;
-                    const threshold = Math.max(40, Math.min(220, mean - 22));
-                    let darkCount = 0;
+                    let varianceSum = 0;
+                    let inkCount = 0;
+                    const darkCut = Math.max(30, mean - 18);
 
-                    for (let i = 0; i < d.length; i += 4) {
-                        const gray = 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2];
-                        const isInk = gray < threshold;
-                        if (isInk) darkCount++;
-                        const enhanced = isInk ? 0 : 255;
-                        d[i] = d[i + 1] = d[i + 2] = enhanced;
+                    for (let p = 0; p < totalPixels; p++) {
+                        const diff = grays[p] - mean;
+                        varianceSum += diff * diff;
+                        if (grays[p] < darkCut) inkCount++;
+                    }
+                    const stdDev = Math.sqrt(varianceSum / totalPixels);
+                    const inkRatio = inkCount / totalPixels;
+
+                    // Kéo giãn tương phản tuyến tính quanh [mean - 2.2*std, mean + 0.8*std] giữ nguyên sắc độ xám
+                    const low = Math.max(0, mean - Math.max(35, stdDev * 2.2));
+                    const high = Math.min(255, mean + Math.max(15, stdDev * 0.8));
+                    const span = Math.max(1, high - low);
+
+                    for (let i = 0, p = 0; i < d.length; i += 4, p++) {
+                        const norm = Math.max(0, Math.min(255, Math.round(((grays[p] - low) / span) * 255)));
+                        d[i] = d[i + 1] = d[i + 2] = norm;
                     }
                     ctx.putImageData(imgData, 0, 0);
-                    const inkRatio = darkCount / totalPixels;
-                    resolve({ hasContent: inkRatio >= 0.0015 && inkRatio <= 0.85, canvas });
+
+                    const hasContent = stdDev >= 6 && inkRatio >= 0.001 && inkRatio <= 0.90;
+                    resolve({ hasContent, canvas });
                 };
                 img.src = dataUrl;
             });
@@ -2815,38 +3068,44 @@
         async function callGeminiVisionAPI(payload) {
             const customKey = getSavedCustomApiKey();
             const apiKey = "";
-            const apiUrl = customKey
-                ? `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${customKey}`
-                : `https://generativelanguage.googleapis.com/v1beta/models/gemini-3-flash-preview:generateContent?key=${apiKey}`;
+            const endpoints = customKey
+                ? [
+                    `https://generativelanguage.googleapis.com/v1beta/models/gemini-3-flash-preview:generateContent?key=${customKey}`,
+                    `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${customKey}`
+                  ]
+                : [`https://generativelanguage.googleapis.com/v1beta/models/gemini-3-flash-preview:generateContent?key=${apiKey}`];
 
-            let delay = 1000;
             let lastErr = null;
 
-            for (let attempt = 0; attempt < 2; attempt++) {
-                try {
-                    const res = await fetch(apiUrl, {
-                        method: 'POST',
-                        headers: { 'Content-Type': 'application/json' },
-                        body: JSON.stringify(payload)
-                    });
-                    if (res.ok) return await res.json();
-                    const txt = await res.text();
-                    const err = new Error(`HTTP ${res.status}: ${txt.slice(0, 120)}`);
-                    err.status = res.status;
-                    if (res.status === 429 || res.status >= 500) {
-                        lastErr = err;
-                        if (attempt === 0) { await new Promise(r => setTimeout(r, delay)); delay *= 2; continue; }
-                    }
-                    throw err;
-                } catch (err) {
-                    lastErr = err;
-                    if ((err.status === 429 || err.status >= 500 || !err.status) && attempt === 0) {
-                        await new Promise(r => setTimeout(r, delay));
-                        delay *= 2;
-                    } else {
+            for (const apiUrl of endpoints) {
+                let delay = 1000;
+                for (let attempt = 0; attempt < 3; attempt++) {
+                    try {
+                        const res = await fetch(apiUrl, {
+                            method: 'POST',
+                            headers: { 'Content-Type': 'application/json' },
+                            body: JSON.stringify(payload)
+                        });
+                        if (res.ok) return await res.json();
+                        const txt = await res.text();
+                        const err = new Error(`HTTP ${res.status}: ${txt.slice(0, 120)}`);
+                        err.status = res.status;
+                        if (res.status === 429 || res.status >= 500) {
+                            lastErr = err;
+                            if (attempt < 2) { await new Promise(r => setTimeout(r, delay)); delay *= 2; continue; }
+                        }
                         throw err;
+                    } catch (err) {
+                        lastErr = err;
+                        if ((err.status === 429 || err.status >= 500 || !err.status) && attempt < 2) {
+                            await new Promise(r => setTimeout(r, delay));
+                            delay *= 2;
+                        } else {
+                            break;
+                        }
                     }
                 }
+                if (lastErr && lastErr.status !== 404 && lastErr.status !== 403) break;
             }
             throw lastErr || new Error('Mất kết nối AI');
         }
@@ -2870,26 +3129,30 @@
             return null;
         }
 
-        function snapScore(val) {
-            const num = Number(val);
-            if (Number.isNaN(num)) return null;
-            const clamped = Math.max(0, Math.min(1, num));
-            return Math.round(clamped * 4) / 4;
-        }
-
         async function gradeSingleEssayWithGemini(q) {
             const imageParts = q.images.map(url => ({
                 inlineData: { mimeType: 'image/jpeg', data: url.split(',')[1] }
             }));
 
-            const prompt = `Bạn là giáo viên Toán 10 chấm bài tự luận viết tay trên giấy.
-ĐỀ BÀI: ${q.question}
-BAREM (tổng 1.0 điểm): ${q.rubric}
+            const rubricListText = q.checkpoints.map((cp, i) =>
+                `Ý ${i} (tối đa 0.25đ): ${cp.label}\n   - Mức "partial" (0.125đ - Có ý): ${cp.ideaDesc}`
+            ).join('\n');
 
-Yêu cầu chấm công bằng, nghiêm túc:
-1. Đọc kỹ chữ viết tay và hình vẽ trong ảnh. Nếu ảnh trống, mờ không đọc được hoặc không liên quan đến bài toán thì chấm 0 điểm.
-2. Đối chiếu từng ý với barem để chấm đúng mức điểm trong tập {0, 0.25, 0.5, 0.75, 1}. Làm đúng hoàn toàn chấm 1; sai hoàn toàn chấm 0.
-3. Trả về JSON duy nhất với các trường: "recognizedText" (tóm tắt lời giải đọc được), "score" (số thực trong {0, 0.25, 0.5, 0.75, 1}), "feedback" (nhận xét ngắn gọn bằng tiếng Việt).`;
+            const prompt = `Bạn là giáo viên Toán lớp 10 nhiều kinh nghiệm chấm bài tự luận viết tay trên giấy.
+ĐỀ BÀI: ${q.question}
+
+BAREM CHẤM THEO TỪNG Ý (gồm ${q.checkpoints.length} ý, tổng 1.0 điểm):
+${rubricListText}
+
+NGUYÊN TẮC CHẤM THEO Ý (BẮT BUỘC TUÂN THỦ):
+1. Đọc kỹ toàn bộ chữ viết tay, công thức, phép biến đổi, trục số, đồ thị trong ảnh.
+2. CHẤM THEO Ý — KHÔNG CHỈ NHÌN ĐÁP SỐ CUỐI:
+   - Nếu học sinh đã viết đúng công thức, nêu đúng phương pháp, lập đúng hệ/vectơ/bất phương trình, vẽ đúng hướng hoặc thay số đúng bước đầu nhưng LÀM DỞ DANG, CHƯA RA ĐÁP SỐ, hoặc TÍNH NHẦM SỐ HỌC BƯỚC CUỐI -> PHẢI chấm mức "partial" (+0.125đ) cho ý đó.
+   - Nếu học sinh dùng kết quả sai từ ý trước nhưng áp dụng ĐÚNG CÔNG THỨC ở ý sau -> vẫn chấm "partial" (+0.125đ) cho ý sau.
+   - Chỉ chấm "full" (+0.25đ) khi ý đó làm đúng hướng VÀ ra kết quả chính xác (chấp nhận biểu diễn tương đương như phân số/số thập phân).
+   - Chỉ chấm "none" (0đ) khi học sinh hoàn toàn không đụng tới ý đó, sai hoàn toàn bản chất/công thức, hoặc ảnh trống/không liên quan đến bài toán.
+3. Đánh giá độc lập từng ý theo đúng chỉ số index từ 0 đến ${q.checkpoints.length - 1}.
+4. Trả về đúng JSON theo schema yêu cầu, nhận xét ngắn gọn, rõ ràng bằng tiếng Việt.`;
 
             const payload = {
                 contents: [{ role: 'user', parts: [{ text: prompt }, ...imageParts] }],
@@ -2899,10 +3162,21 @@ Yêu cầu chấm công bằng, nghiêm túc:
                         type: 'OBJECT',
                         properties: {
                             recognizedText: { type: 'STRING' },
-                            score: { type: 'NUMBER' },
+                            items: {
+                                type: 'ARRAY',
+                                items: {
+                                    type: 'OBJECT',
+                                    properties: {
+                                        index: { type: 'INTEGER' },
+                                        status: { type: 'STRING', enum: ['full', 'partial', 'none'] },
+                                        reason: { type: 'STRING' }
+                                    },
+                                    required: ['index', 'status', 'reason']
+                                }
+                            },
                             feedback: { type: 'STRING' }
                         },
-                        required: ['recognizedText', 'score', 'feedback']
+                        required: ['recognizedText', 'items', 'feedback']
                     }
                 }
             };
@@ -2920,15 +3194,25 @@ Yêu cầu chấm công bằng, nghiêm túc:
 
             const raw = extractTextFromGeminiResponse(data);
             const parsed = safeParseJSON(raw);
-            if (!parsed || typeof parsed.score === 'undefined') throw new Error('JSON không hợp lệ');
-            const score = snapScore(parsed.score);
-            if (score === null) throw new Error('Điểm không hợp lệ');
+            if (!parsed || !Array.isArray(parsed.items)) throw new Error('JSON không hợp lệ');
+
+            q.checkpoints.forEach((cp, i) => {
+                const found = parsed.items.find(it => Number(it.index) === i) || parsed.items[i];
+                const st = found?.status === 'full' ? 'full' : found?.status === 'partial' ? 'partial' : 'none';
+                cp.status = st;
+                cp.reason = String(found?.reason || '').trim();
+            });
+
+            const score = calcEssayScoreFromCheckpoints(q.checkpoints);
+            const fullCnt = q.checkpoints.filter(c => c.status === 'full').length;
+            const partCnt = q.checkpoints.filter(c => c.status === 'partial').length;
+            const defaultFb = `Đạt trọn vẹn ${fullCnt}/${q.checkpoints.length} ý${partCnt > 0 ? `, có ý đúng hướng ${partCnt} ý` : ''}.`;
 
             return {
                 gradedBy: 'gemini',
                 recognizedText: String(parsed.recognizedText || '').trim(),
                 score,
-                feedback: String(parsed.feedback || '').trim()
+                feedback: String(parsed.feedback || defaultFb).trim()
             };
         }
 
@@ -2967,12 +3251,13 @@ Yêu cầu chấm công bằng, nghiêm túc:
 
             const normalized = combinedText
                 .toLowerCase()
+                .normalize('NFD').replace(/[\u0300-\u036f]/g, '')
                 .replace(/\s+/g, ' ')
                 .replace(/[\r\n]+/g, ' ')
                 .trim();
 
             if (!anyContent) {
-                q.checkpoints.forEach(cp => { cp.passed = false; });
+                q.checkpoints.forEach(cp => { cp.status = 'none'; cp.reason = 'Không phát hiện nét chữ trong ảnh.'; });
                 return {
                     gradedBy: 'ocr',
                     recognizedText: 'Ảnh trống hoặc quá mờ.',
@@ -2981,21 +3266,32 @@ Yêu cầu chấm công bằng, nghiêm túc:
                 };
             }
 
-            let score = 0;
-            let matchedCount = 0;
+            let fullCnt = 0;
+            let partCnt = 0;
             q.checkpoints.forEach(cp => {
-                const ok = normalized.length > 0 && Boolean(cp.match(normalized));
-                cp.passed = ok;
-                if (ok) { score += cp.pts; matchedCount++; }
+                const isFull = normalized.length > 0 && typeof cp.matchFull === 'function' && Boolean(cp.matchFull(normalized));
+                const isIdea = !isFull && normalized.length > 0 && typeof cp.matchIdea === 'function' && Boolean(cp.matchIdea(normalized));
+                if (isFull) {
+                    cp.status = 'full';
+                    cp.reason = 'Nhận diện khớp kết quả barem.';
+                    fullCnt++;
+                } else if (isIdea) {
+                    cp.status = 'partial';
+                    cp.reason = 'Nhận diện có công thức / hướng làm đúng (chưa khớp kết quả cuối).';
+                    partCnt++;
+                } else {
+                    cp.status = 'none';
+                    cp.reason = '';
+                }
             });
-            score = Math.round(score * 100) / 100;
 
+            const score = calcEssayScoreFromCheckpoints(q.checkpoints);
             const snippet = combinedText.replace(/\s+/g, ' ').trim().slice(0, 140);
-            const feedback = matchedCount === q.checkpoints.length
+            const feedback = fullCnt === q.checkpoints.length
                 ? 'Bài làm khớp đầy đủ các ý trọng tâm trong barem.'
-                : matchedCount > 0
-                    ? `Khớp tự động ${matchedCount}/${q.checkpoints.length} ý barem. Có thể bấm tích từng ý bên dưới nếu chữ viết tay bị nhận diện thiếu.`
-                    : 'Chưa nhận diện khớp kết quả trong barem. Kiểm tra lại bài hoặc bấm tích các ý làm đúng bên dưới.';
+                : (fullCnt + partCnt) > 0
+                    ? `Ghi nhận ${fullCnt} ý đủ, ${partCnt} ý có hướng làm đúng. Bấm từng ý bên dưới để chỉnh nếu chữ viết tay bị nhận diện thiếu.`
+                    : 'Chữ viết tay khó đọc bằng OCR cục bộ. Bạn có thể cài Gemini API Key hoặc bấm chấm theo từng ý bên dưới.';
 
             return {
                 gradedBy: 'ocr',
@@ -3005,14 +3301,23 @@ Yêu cầu chấm công bằng, nghiêm túc:
             };
         }
 
+        // Bấm vào từng ý để chuyển vòng: Chưa đạt (0đ) -> Có ý (+0,125đ) -> Đủ ý (+0,25đ) -> Chưa đạt
         window.toggleEssayCheckpoint = function(qIdx, cIdx) {
             const q = currentExam?.p4[qIdx];
             if (!q || !q.checkpoints?.[cIdx] || isReviewMode) return;
-            q.checkpoints[cIdx].passed = !q.checkpoints[cIdx].passed;
-            const total = q.checkpoints.reduce((s, cp) => s + (cp.passed ? cp.pts : 0), 0);
-            q.aiScore = Math.round(total * 100) / 100;
-            const passedCount = q.checkpoints.filter(cp => cp.passed).length;
-            q.aiFeedback = `Đạt ${passedCount}/${q.checkpoints.length} ý theo barem.`;
+            const cur = q.checkpoints[cIdx].status || 'none';
+            const next = cur === 'none' ? 'partial' : cur === 'partial' ? 'full' : 'none';
+            q.checkpoints[cIdx].status = next;
+            q.checkpoints[cIdx].reason = next === 'full'
+                ? 'Đã xác nhận: Đủ ý & kết quả.'
+                : next === 'partial'
+                    ? 'Đã xác nhận: Có ý / đúng hướng làm.'
+                    : '';
+
+            q.aiScore = calcEssayScoreFromCheckpoints(q.checkpoints);
+            const fullCnt = q.checkpoints.filter(cp => cp.status === 'full').length;
+            const partCnt = q.checkpoints.filter(cp => cp.status === 'partial').length;
+            q.aiFeedback = `Đạt ${fullCnt} ý đủ${partCnt > 0 ? `, ${partCnt} ý có hướng làm đúng` : ''} (${fmtEssayPts(q.aiScore)}).`;
             renderExamQuestions();
             updateProgressAndScore();
         };
@@ -3022,7 +3327,7 @@ Yêu cầu chấm công bằng, nghiêm túc:
             openModal({
                 title: 'Cài đặt Gemini API Key',
                 bodyHtml: `
-                    <p class="mb-3 text-xs text-slate-500">Không bắt buộc. Nhập Gemini API Key để chấm chữ viết tay bằng Gemini AI Vision; nếu để trống hệ thống dùng bộ chấm OCR tự động.</p>
+                    <p class="mb-3 text-xs text-slate-500">Nhập Gemini API Key để chấm chữ viết tay theo từng ý bằng Gemini AI Vision; nếu để trống hệ thống dùng bộ chấm tự động.</p>
                     <input type="password" id="modal-gemini-key-input" value="${escapeHtml(currentKey)}" placeholder="AIza..."
                         class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 focus:border-violet-500 focus:outline-none text-sm">
                 `,
@@ -3111,7 +3416,7 @@ Yêu cầu chấm công bằng, nghiêm túc:
                 }
             }
 
-            showToast('Đã chấm xong phần Tự luận!', 'success');
+            showToast('Đã chấm xong phần Tự luận theo từng ý!', 'success');
         };
 
         window.retryGradeSingleEssay = async function(idx) {
