@@ -268,8 +268,8 @@
             <!-- Actions -->
             <div class="flex flex-wrap items-center justify-center gap-3 pt-1">
                 <button type="button" onclick="reviewExamPaper()" class="px-5 py-3 rounded-xl bg-white hover:bg-slate-100 border border-slate-200 text-slate-800 font-semibold text-sm transition">Xem lại bài</button>
-                <button type="button" onclick="startExamFor(currentExam.student)" class="px-5 py-3 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-semibold text-sm transition">Làm đề mới</button>
-                <button type="button" onclick="goHome(currentExam ? currentExam.student : null)" class="px-5 py-3 rounded-xl bg-slate-900 hover:bg-slate-800 text-white font-semibold text-sm transition">Trang chủ</button>
+                <button type="button" onclick="startNewExamForCurrentStudent()" class="px-5 py-3 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-semibold text-sm transition">Làm đề mới</button>
+                <button type="button" onclick="returnHomeFromResult()" class="px-5 py-3 rounded-xl bg-slate-900 hover:bg-slate-800 text-white font-semibold text-sm transition">Trang chủ</button>
             </div>
         </div>
     </div>
@@ -280,237 +280,279 @@
         import { getFirestore, collection, addDoc, onSnapshot, doc, deleteDoc } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
 
         // =========================================================================
-        // 1. FIRESTORE STORAGE (PERSISTENT)
-        // =========================================================================
-        const appId = typeof __app_id !== 'undefined' ? __app_id : 'toan10-hk1-bv-td';
-        const TEACHER_DELETE_PASSWORD = '1111';
-
-        let db = null;
-        let auth = null;
-        let currentUser = null;
-        let isCloudConnected = false;
-        let allResults = [];
-        let leaderboardSortMode = 'rank';
-        let selectedLeaderboardStudent = null;
-
-        async function initFirebase() {
-            const dotEl = document.getElementById('db-dot');
-            const textEl = document.getElementById('db-status-text');
-
-            try {
-                const rawConfig = typeof __firebase_config !== 'undefined' ? __firebase_config : null;
-                if (!rawConfig) {
-                    dotEl.className = 'w-2 h-2 rounded-full bg-slate-400';
-                    textEl.textContent = 'Phiên tạm thời';
-                    renderLeaderboards();
-                    return;
-                }
-
-                const firebaseConfig = typeof rawConfig === 'string' ? JSON.parse(rawConfig) : rawConfig;
-                const app = initializeApp(firebaseConfig);
-                auth = getAuth(app);
-                db = getFirestore(app);
-
-                if (typeof __initial_auth_token !== 'undefined' && __initial_auth_token) {
-                    await signInWithCustomToken(auth, __initial_auth_token);
-                } else {
-                    await signInAnonymously(auth);
-                }
-                currentUser = auth.currentUser;
-                if (!currentUser) return;
-
-                const colRef = collection(db, 'artifacts', appId, 'public', 'data', 'exam_results');
-                onSnapshot(colRef, (snapshot) => {
-                    isCloudConnected = true;
-                    const items = [];
-                    snapshot.forEach(docSnap => items.push({ id: docSnap.id, ...docSnap.data() }));
-                    allResults = items;
-                    dotEl.className = 'w-2 h-2 rounded-full bg-emerald-500';
-                    textEl.textContent = 'Đã đồng bộ';
-                    renderLeaderboards();
-                }, (err) => {
-                    console.error('Firestore error:', err);
-                    dotEl.className = 'w-2 h-2 rounded-full bg-rose-500';
-                    textEl.textContent = 'Lỗi kết nối';
-                });
-            } catch (err) {
-                console.error('Firebase init error:', err);
-                dotEl.className = 'w-2 h-2 rounded-full bg-slate-400';
-                textEl.textContent = 'Ngoại tuyến';
-                renderLeaderboards();
-            }
-        }
-
-        async function saveResultToStorage(record) {
-            const statusEl = document.getElementById('result-save-status');
-            if (db && currentUser && isCloudConnected) {
-                try {
-                    const colRef = collection(db, 'artifacts', appId, 'public', 'data', 'exam_results');
-                    await addDoc(colRef, record);
-                    if (statusEl) statusEl.innerHTML = '<i class="fa-solid fa-check mr-1"></i>Đã lưu kết quả';
-                    return;
-                } catch (err) {
-                    console.error('Save error:', err);
-                }
-            }
-            allResults = [{ id: 'mem-' + Date.now(), ...record }, ...allResults];
-            renderLeaderboards();
-            if (statusEl) statusEl.innerHTML = '<i class="fa-solid fa-check mr-1"></i>Đã ghi nhận';
-        }
-
-        async function deleteResultFromStorage(id) {
-            if (!db || !currentUser || !isCloudConnected || String(id).startsWith('mem-')) {
-                allResults = allResults.filter(r => r.id !== id);
-                renderLeaderboards();
-                return true;
-            }
-            try {
-                const docRef = doc(db, 'artifacts', appId, 'public', 'data', 'exam_results', id);
-                await deleteDoc(docRef);
-                return true;
-            } catch (err) {
-                console.error('Delete error:', err);
-                return false;
-            }
-        }
-
-        // =========================================================================
-        // 2. HELPERS
+        // 1. UI UTILITIES (TOAST, MODAL, LIGHTBOX, FORMATTERS, KATEX)
         // =========================================================================
         function escapeHtml(str) {
             return String(str ?? '')
                 .replace(/&/g, '&amp;')
                 .replace(/</g, '&lt;')
                 .replace(/>/g, '&gt;')
-                .replace(/"/g, '&quot;');
+                .replace(/"/g, '&quot;')
+                .replace(/'/g, '&#39;');
+        }
+
+        function formatMinSec(sec) {
+            const s = Math.max(0, Math.floor(sec || 0));
+            const mm = String(Math.floor(s / 60)).padStart(2, '0');
+            const ss = String(s % 60).padStart(2, '0');
+            return `${mm}:${ss}`;
+        }
+
+        function formatDurationText(sec) {
+            const s = Math.max(0, Math.floor(sec || 0));
+            const m = Math.floor(s / 60);
+            const r = s % 60;
+            if (m <= 0) return `${r}s`;
+            return `${m}p ${String(r).padStart(2, '0')}s`;
+        }
+
+        function formatDateTime(ts) {
+            if (!ts) return '';
+            const d = new Date(ts);
+            const dd = String(d.getDate()).padStart(2, '0');
+            const mm = String(d.getMonth() + 1).padStart(2, '0');
+            const hh = String(d.getHours()).padStart(2, '0');
+            const mi = String(d.getMinutes()).padStart(2, '0');
+            return `${dd}/${mm} ${hh}:${mi}`;
+        }
+
+        function normalizeShortAnswer(str) {
+            const clean = String(str || '').trim().replace(/\s+/g, '').replace(/\./g, ',');
+            if (!clean) return '';
+            const num = Number(clean.replace(',', '.'));
+            if (!Number.isNaN(num) && Number.isFinite(num)) {
+                return String(Math.round(num * 10000) / 10000).replace('.', ',');
+            }
+            return clean;
+        }
+
+        function renderMathIn(el) {
+            if (!el) return;
+            const run = () => {
+                if (typeof window.renderMathInElement === 'function') {
+                    try {
+                        window.renderMathInElement(el, {
+                            delimiters: [
+                                { left: '$$', right: '$$', display: true },
+                                { left: '$', right: '$', display: false },
+                                { left: '\\(', right: '\\)', display: false },
+                                { left: '\\[', right: '\\]', display: true }
+                            ],
+                            throwOnError: false
+                        });
+                    } catch (e) {}
+                }
+            };
+            if (typeof window.renderMathInElement === 'function') run();
+            else setTimeout(run, 300);
         }
 
         function showToast(message, type = 'info') {
             const container = document.getElementById('toast-container');
-            const bg = {
-                success: 'bg-emerald-600',
-                error: 'bg-rose-600',
-                warning: 'bg-amber-600',
-                info: 'bg-slate-900'
-            }[type] || 'bg-slate-900';
-
+            if (!container) return;
+            const palette = {
+                success: 'bg-emerald-600 text-white',
+                error: 'bg-rose-600 text-white',
+                warning: 'bg-amber-500 text-white',
+                info: 'bg-slate-900 text-white'
+            };
             const el = document.createElement('div');
-            el.className = `pointer-events-auto px-4 py-2.5 rounded-xl shadow-lg text-white text-xs sm:text-sm font-medium fade-in ${bg}`;
+            el.className = `pointer-events-auto px-4 py-2.5 rounded-xl shadow-lg text-xs sm:text-sm font-semibold fade-in ${palette[type] || palette.info}`;
             el.textContent = message;
             container.appendChild(el);
             setTimeout(() => {
                 el.style.opacity = '0';
-                el.style.transition = 'opacity 0.2s';
-                setTimeout(() => el.remove(), 220);
-            }, 2800);
+                el.style.transition = 'opacity 0.25s';
+                setTimeout(() => el.remove(), 250);
+            }, 3200);
         }
 
-        function openModal({ title, bodyHtml = '', actions = [] }) {
-            document.getElementById('modal-title').textContent = title;
-            document.getElementById('modal-body').innerHTML = bodyHtml;
+        function openModal({ title = 'Thông báo', bodyHtml = '', actions = [] }) {
+            const modal = document.getElementById('app-modal');
+            const titleEl = document.getElementById('modal-title');
+            const bodyEl = document.getElementById('modal-body');
             const actionsEl = document.getElementById('modal-actions');
+            if (!modal) return;
+
+            titleEl.textContent = title;
+            bodyEl.innerHTML = bodyHtml;
             actionsEl.innerHTML = '';
+
             actions.forEach(act => {
                 const btn = document.createElement('button');
                 btn.type = 'button';
-                btn.className = act.className || 'px-4 py-2 rounded-xl bg-slate-900 text-white font-semibold text-sm';
                 btn.textContent = act.label;
-                btn.onclick = act.onClick;
+                btn.className = act.className || 'px-4 py-2 rounded-xl bg-slate-100 text-slate-700 font-semibold text-sm';
+                btn.addEventListener('click', () => {
+                    if (typeof act.onClick === 'function') act.onClick();
+                });
                 actionsEl.appendChild(btn);
             });
+
+            modal.classList.remove('hidden');
+            modal.classList.add('flex');
+            renderMathIn(bodyEl);
+        }
+
+        function closeModal() {
             const modal = document.getElementById('app-modal');
+            if (!modal) return;
+            modal.classList.add('hidden');
+            modal.classList.remove('flex');
+        }
+        window.closeModal = closeModal;
+
+        function openLightbox(src) {
+            const modal = document.getElementById('lightbox-modal');
+            const img = document.getElementById('lightbox-img');
+            if (!modal || !img) return;
+            img.src = src;
             modal.classList.remove('hidden');
             modal.classList.add('flex');
         }
+        window.openLightbox = openLightbox;
 
-        window.closeModal = function() {
-            const modal = document.getElementById('app-modal');
+        function closeLightbox() {
+            const modal = document.getElementById('lightbox-modal');
+            if (!modal) return;
             modal.classList.add('hidden');
             modal.classList.remove('flex');
-        };
+        }
+        window.closeLightbox = closeLightbox;
 
-        window.openLightbox = function(src) {
-            document.getElementById('lightbox-img').src = src;
-            const lb = document.getElementById('lightbox-modal');
-            lb.classList.remove('hidden');
-            lb.classList.add('flex');
-        };
+        // =========================================================================
+        // 2. PERSISTENT STORAGE (FIREBASE FIRESTORE + LOCALSTORAGE FALLBACK)
+        // =========================================================================
+        const LOCAL_RESULTS_KEY = 'toan10_hk1_exam_results_v1';
+        const TEACHER_DELETE_PASS = '1111';
+        let db = null;
+        let firestoreCollectionRef = null;
+        let allResults = [];
+        let selectedLeaderboardStudent = null;
+        let leaderboardSortMode = 'rank';
 
-        window.closeLightbox = function() {
-            const lb = document.getElementById('lightbox-modal');
-            lb.classList.add('hidden');
-            lb.classList.remove('flex');
-        };
+        function setDbStatus(colorClass, text) {
+            const dot = document.getElementById('db-dot');
+            const txt = document.getElementById('db-status-text');
+            if (dot) dot.className = `w-2 h-2 rounded-full ${colorClass}`;
+            if (txt) txt.textContent = text;
+        }
 
-        function renderMathIn(el) {
-            if (!el || typeof window.renderMathInElement !== 'function') return;
+        function loadLocalResults() {
             try {
-                window.renderMathInElement(el, {
-                    delimiters: [
-                        { left: '$$', right: '$$', display: true },
-                        { left: '$', right: '$', display: false }
-                    ],
-                    throwOnError: false
-                });
+                const raw = localStorage.getItem(LOCAL_RESULTS_KEY);
+                const arr = raw ? JSON.parse(raw) : [];
+                return Array.isArray(arr) ? arr : [];
+            } catch (e) {
+                return [];
+            }
+        }
+
+        function saveLocalResults(list) {
+            try {
+                localStorage.setItem(LOCAL_RESULTS_KEY, JSON.stringify(list));
             } catch (e) {}
         }
 
-        function formatMinSec(totalSec) {
-            const s = Math.max(0, Math.round(totalSec || 0));
-            return String(Math.floor(s / 60)).padStart(2, '0') + ':' + String(s % 60).padStart(2, '0');
-        }
+        async function initFirebase() {
+            allResults = loadLocalResults();
+            renderLeaderboards();
 
-        function formatDurationText(totalSec) {
-            const s = Math.max(0, Math.round(totalSec || 0));
-            return Math.floor(s / 60) + 'p ' + String(s % 60).padStart(2, '0') + 's';
-        }
-
-        function formatRecordTimeSummary(item) {
-            if (item.student === 'Tiến Đạt' && (item.p123DurationSec !== undefined || item.p4DurationSec !== undefined)) {
-                return `TN ${formatDurationText(item.p123DurationSec || 0)} • TL ${formatDurationText(item.p4DurationSec || 0)}`;
-            }
-            return formatDurationText(item.durationSec || 0);
-        }
-
-        function formatDateVN(ts) {
             try {
-                return new Date(ts || Date.now()).toLocaleString('vi-VN', {
-                    hour: '2-digit', minute: '2-digit', day: '2-digit', month: '2-digit', year: 'numeric'
+                const rawConfig = typeof __firebase_config !== 'undefined' ? __firebase_config : null;
+                const firebaseConfig = typeof rawConfig === 'string' ? JSON.parse(rawConfig) : rawConfig;
+                if (!firebaseConfig || !firebaseConfig.apiKey) {
+                    setDbStatus('bg-sky-500', 'Lưu trên thiết bị');
+                    return;
+                }
+
+                const app = initializeApp(firebaseConfig);
+                const auth = getAuth(app);
+                const token = typeof __initial_auth_token !== 'undefined' ? __initial_auth_token : null;
+                if (token) await signInWithCustomToken(auth, token);
+                else await signInAnonymously(auth);
+
+                db = getFirestore(app);
+                const appId = typeof __app_id !== 'undefined' && __app_id ? String(__app_id) : 'toan10-hk1-default';
+                firestoreCollectionRef = collection(db, 'artifacts', appId, 'public', 'data', 'exam_results');
+
+                onSnapshot(firestoreCollectionRef, (snapshot) => {
+                    const cloudRows = [];
+                    snapshot.forEach(docSnap => {
+                        cloudRows.push({ id: docSnap.id, _source: 'cloud', ...docSnap.data() });
+                    });
+                    allResults = cloudRows;
+                    saveLocalResults(cloudRows);
+                    setDbStatus('bg-emerald-500', 'Đã đồng bộ');
+                    renderLeaderboards();
+                }, () => {
+                    setDbStatus('bg-sky-500', 'Lưu trên thiết bị');
                 });
-            } catch (e) { return ''; }
+            } catch (err) {
+                console.debug('Firebase fallback to localStorage:', err?.message);
+                setDbStatus('bg-sky-500', 'Lưu trên thiết bị');
+            }
         }
 
-        function normalizeShortAnswer(raw) {
-            return String(raw || '')
-                .trim()
-                .replace(/\s+/g, '')
-                .replace(/\./g, ',')
-                .replace(/^(-?)0+(\d)/, '$1$2')
-                .replace(/,0+$/, '');
-        }
+        async function saveResultToStorage(record) {
+            const statusEl = document.getElementById('result-save-status');
+            try {
+                if (firestoreCollectionRef) {
+                    await addDoc(firestoreCollectionRef, record);
+                    if (statusEl) statusEl.textContent = '✓ Đã lưu kết quả lên bảng xếp hạng.';
+                    return;
+                }
+            } catch (err) {
+                console.debug('Firestore write fallback:', err?.message);
+            }
 
-        // =========================================================================
-        // 3. LEADERBOARD (PRIVATE PER STUDENT + AVERAGES + TEACHER DELETE)
-        // =========================================================================
-        window.selectLeaderboardStudent = function(name) {
-            selectedLeaderboardStudent = name;
+            const localRec = { id: 'local_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6), _source: 'local', ...record };
+            allResults = [localRec, ...allResults];
+            saveLocalResults(allResults);
             renderLeaderboards();
-        };
+            if (statusEl) statusEl.textContent = '✓ Đã lưu kết quả trên thiết bị.';
+        }
 
-        window.setLeaderboardSort = function(mode) {
+        async function deleteResultRecord(recordId) {
+            const target = allResults.find(r => r.id === recordId);
+            if (!target) return;
+
+            if (db && firestoreCollectionRef && target._source === 'cloud') {
+                try {
+                    const appId = typeof __app_id !== 'undefined' && __app_id ? String(__app_id) : 'toan10-hk1-default';
+                    await deleteDoc(doc(db, 'artifacts', appId, 'public', 'data', 'exam_results', recordId));
+                    showToast('Đã xóa thành tích.', 'success');
+                    return;
+                } catch (err) {
+                    console.debug('Firestore delete error:', err?.message);
+                }
+            }
+
+            allResults = allResults.filter(r => r.id !== recordId);
+            saveLocalResults(allResults);
+            renderLeaderboards();
+            showToast('Đã xóa thành tích.', 'success');
+        }
+
+        // =========================================================================
+        // 3. PRIVATE LEADERBOARD & TEACHER MANAGEMENT
+        // =========================================================================
+        function selectLeaderboardStudent(studentName) {
+            selectedLeaderboardStudent = studentName;
+            renderLeaderboards();
+        }
+        window.selectLeaderboardStudent = selectLeaderboardStudent;
+
+        function setLeaderboardSort(mode) {
             leaderboardSortMode = mode;
-            document.getElementById('sort-mode-rank').className = mode === 'rank'
-                ? 'px-2.5 py-1.5 rounded-md font-semibold bg-white text-slate-900 shadow-xs'
-                : 'px-2.5 py-1.5 rounded-md font-semibold text-slate-500';
-            document.getElementById('sort-mode-recent').className = mode === 'recent'
-                ? 'px-2.5 py-1.5 rounded-md font-semibold bg-white text-slate-900 shadow-xs'
-                : 'px-2.5 py-1.5 rounded-md font-semibold text-slate-500';
             renderLeaderboards();
-        };
+        }
+        window.setLeaderboardSort = setLeaderboardSort;
 
         function renderLeaderboards() {
             const selectorEl = document.getElementById('lb-selector-screen');
             const panelEl = document.getElementById('lb-single-panel');
+            if (!selectorEl || !panelEl) return;
 
             if (!selectedLeaderboardStudent) {
                 selectorEl.classList.remove('hidden');
@@ -518,152 +560,174 @@
                 return;
             }
 
-            const studentName = selectedLeaderboardStudent;
-            const isTD = studentName === 'Tiến Đạt';
-            const items = allResults.filter(r => r.student === studentName);
-
             selectorEl.classList.add('hidden');
             panelEl.classList.remove('hidden');
 
-            const avatar = document.getElementById('lb-avatar');
-            avatar.textContent = isTD ? 'TĐ' : 'BV';
-            avatar.className = `w-10 h-10 rounded-xl text-white font-bold flex items-center justify-center ${isTD ? 'bg-violet-600' : 'bg-blue-600'}`;
-            document.getElementById('lb-title').textContent = studentName;
-
+            const isTD = selectedLeaderboardStudent === 'Tiến Đạt';
+            const avatarEl = document.getElementById('lb-avatar');
+            const titleEl = document.getElementById('lb-title');
             const startBtn = document.getElementById('lb-start-exam-btn');
-            startBtn.className = `px-3.5 py-2 rounded-xl text-white font-semibold text-xs transition ${isTD ? 'bg-violet-600 hover:bg-violet-700' : 'bg-blue-600 hover:bg-blue-700'}`;
-            startBtn.onclick = () => startExamFor(studentName);
 
-            document.getElementById('stat-sel-count').textContent = items.length;
+            avatarEl.textContent = isTD ? 'TĐ' : 'BV';
+            avatarEl.className = `w-10 h-10 rounded-xl ${isTD ? 'bg-violet-600' : 'bg-blue-600'} text-white font-bold flex items-center justify-center`;
+            titleEl.textContent = selectedLeaderboardStudent;
+            startBtn.className = `px-3.5 py-2 rounded-xl ${isTD ? 'bg-violet-600 hover:bg-violet-700' : 'bg-blue-600 hover:bg-blue-700'} text-white font-semibold text-xs transition`;
+            startBtn.onclick = () => window.startExamFor(selectedLeaderboardStudent);
+
+            const rankBtn = document.getElementById('sort-mode-rank');
+            const recentBtn = document.getElementById('sort-mode-recent');
+            rankBtn.className = leaderboardSortMode === 'rank'
+                ? 'px-2.5 py-1.5 rounded-md font-semibold bg-white text-slate-900 shadow-xs'
+                : 'px-2.5 py-1.5 rounded-md font-semibold text-slate-500';
+            recentBtn.className = leaderboardSortMode === 'recent'
+                ? 'px-2.5 py-1.5 rounded-md font-semibold bg-white text-slate-900 shadow-xs'
+                : 'px-2.5 py-1.5 rounded-md font-semibold text-slate-500';
+
+            const records = allResults.filter(r => r.student === selectedLeaderboardStudent);
+            const byRecent = [...records].sort((a, b) => (b.timestamp || 0) - (a.timestamp || 0));
+            const sorted = leaderboardSortMode === 'rank'
+                ? [...records].sort((a, b) => (b.totalScore - a.totalScore) || ((a.durationSec || 0) - (b.durationSec || 0)))
+                : byRecent;
+
+            const count = records.length;
+            const avg = count ? (records.reduce((s, r) => s + Number(r.totalScore || 0), 0) / count).toFixed(2) : '--';
+            const max = count ? Math.max(...records.map(r => Number(r.totalScore || 0))).toFixed(2) : '--';
+            const latest = count ? Number(byRecent[0].totalScore || 0).toFixed(2) : '--';
+
+            document.getElementById('stat-sel-count').textContent = String(count);
+            document.getElementById('stat-sel-avg').textContent = avg;
+            document.getElementById('stat-sel-max').textContent = max;
+            document.getElementById('stat-sel-latest').textContent = latest;
+
             const listEl = document.getElementById('lb-single-list');
-
-            if (items.length === 0) {
-                document.getElementById('stat-sel-avg').textContent = '--';
-                document.getElementById('stat-sel-max').textContent = '--';
-                document.getElementById('stat-sel-latest').textContent = '--';
-                listEl.innerHTML = `<div class="py-10 text-center text-sm text-slate-400">Chưa có bài thi nào.</div>`;
+            if (!sorted.length) {
+                listEl.innerHTML = `<div class="p-8 text-center text-sm text-slate-400">Chưa có bài làm nào.</div>`;
                 return;
             }
 
-            const avg = items.reduce((s, i) => s + Number(i.totalScore || 0), 0) / items.length;
-            const max = Math.max(...items.map(i => Number(i.totalScore || 0)));
-            const latest = [...items].sort((a, b) => (b.timestamp || 0) - (a.timestamp || 0))[0];
+            listEl.innerHTML = sorted.map((r, idx) => {
+                const scoreNum = Number(r.totalScore || 0);
+                const scoreCls = scoreNum >= 8 ? 'text-emerald-600' : scoreNum >= 6.5 ? 'text-blue-600' : scoreNum >= 5 ? 'text-amber-600' : 'text-rose-600';
+                const badgeCls = leaderboardSortMode === 'rank'
+                    ? (idx === 0 ? 'bg-amber-100 text-amber-700' : idx === 1 ? 'bg-slate-200 text-slate-700' : idx === 2 ? 'bg-orange-100 text-orange-700' : 'bg-slate-100 text-slate-500')
+                    : 'bg-slate-100 text-slate-500';
+                const timeInfo = isTD
+                    ? `TN ${formatDurationText(r.p123DurationSec || 0)} • TL ${formatDurationText(r.p4DurationSec || 0)}`
+                    : formatDurationText(r.durationSec || 0);
 
-            document.getElementById('stat-sel-avg').textContent = avg.toFixed(2);
-            document.getElementById('stat-sel-max').textContent = max.toFixed(2);
-            document.getElementById('stat-sel-latest').textContent = Number(latest.totalScore || 0).toFixed(2);
-
-            const sorted = [...items].sort((a, b) => {
-                if (leaderboardSortMode === 'recent') return (b.timestamp || 0) - (a.timestamp || 0);
-                if (Number(b.totalScore) !== Number(a.totalScore)) return Number(b.totalScore) - Number(a.totalScore);
-                return (a.durationSec || 99999) - (b.durationSec || 99999);
-            });
-
-            listEl.innerHTML = sorted.map((item, idx) => {
-                const sc = Number(item.totalScore || 0);
-                const scCls = sc >= 8 ? 'text-emerald-700 bg-emerald-50' : sc >= 6.5 ? 'text-blue-700 bg-blue-50' : sc >= 5 ? 'text-amber-700 bg-amber-50' : 'text-rose-700 bg-rose-50';
-                const safeId = escapeHtml(item.id);
                 return `
-                    <div class="px-5 py-3.5 hover:bg-slate-50 flex items-center justify-between gap-3">
+                    <div class="px-5 py-3.5 flex items-center justify-between gap-3 hover:bg-slate-50 transition">
                         <div class="flex items-center gap-3 min-w-0">
-                            <span class="w-7 text-center text-xs font-bold ${idx === 0 && leaderboardSortMode === 'rank' ? 'text-amber-500' : 'text-slate-400'}">#${idx + 1}</span>
+                            <span class="w-7 h-7 rounded-lg text-xs font-bold flex items-center justify-center shrink-0 ${badgeCls}">${idx + 1}</span>
                             <div class="min-w-0">
-                                <div class="flex items-center gap-2 text-xs">
-                                    <span class="font-mono font-bold text-slate-800">${escapeHtml(item.examCode || 'DE-01')}</span>
-                                    <span class="text-slate-400">•</span>
-                                    <span class="text-slate-600">${escapeHtml(formatRecordTimeSummary(item))}</span>
+                                <div class="flex items-center gap-2">
+                                    <span class="font-mono text-xs font-bold text-slate-800">${escapeHtml(r.examCode || '')}</span>
+                                    <span class="text-xs text-slate-400">${formatDateTime(r.timestamp)}</span>
                                 </div>
-                                <div class="text-[11px] text-slate-400 mt-0.5">${formatDateVN(item.timestamp)}</div>
+                                <div class="text-xs text-slate-500 truncate">${timeInfo}</div>
                             </div>
                         </div>
                         <div class="flex items-center gap-2 shrink-0">
-                            <span class="px-2.5 py-1 rounded-lg font-extrabold text-sm ${scCls}">${sc.toFixed(2)}</span>
-                            <button type="button" onclick="viewSavedReport('${safeId}')" class="w-8 h-8 rounded-lg hover:bg-slate-200 text-slate-500 flex items-center justify-center transition" title="Xem chi tiết">
-                                <i class="fa-solid fa-eye text-xs"></i>
+                            <span class="text-base font-extrabold ${scoreCls}">${scoreNum.toFixed(2)}</span>
+                            <button type="button" onclick="viewHistoryDetail('${escapeHtml(r.id)}')" class="w-8 h-8 rounded-lg hover:bg-slate-200/70 text-slate-500 flex items-center justify-center transition" title="Chi tiết">
+                                <i class="fa-regular fa-eye text-xs"></i>
                             </button>
-                            <button type="button" onclick="openDeleteResultModal('${safeId}')" class="w-8 h-8 rounded-lg hover:bg-rose-100 text-rose-500 flex items-center justify-center transition" title="Xóa">
-                                <i class="fa-solid fa-trash-can text-xs"></i>
+                            <button type="button" onclick="confirmDeleteRecord('${escapeHtml(r.id)}')" class="w-8 h-8 rounded-lg hover:bg-rose-100 text-slate-400 hover:text-rose-600 flex items-center justify-center transition" title="Xóa (Giáo viên)">
+                                <i class="fa-regular fa-trash-can text-xs"></i>
                             </button>
                         </div>
                     </div>`;
             }).join('');
         }
 
-        window.openDeleteResultModal = function(id) {
-            const item = allResults.find(r => r.id === id);
-            if (!item) return;
-            const safeId = escapeHtml(item.id);
-            openModal({
-                title: 'Xóa thành tích',
-                bodyHtml: `
-                    <p class="mb-3">Xóa bài <b>${escapeHtml(item.examCode || '')}</b> (${Number(item.totalScore || 0).toFixed(2)}đ) của <b>${escapeHtml(item.student)}</b>?</p>
-                    <input type="password" id="teacher-delete-pwd" inputmode="numeric" autocomplete="off" placeholder="Nhập mật khẩu"
-                        onkeydown="if(event.key==='Enter'){ event.preventDefault(); confirmTeacherDelete('${safeId}'); }"
-                        class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 focus:border-rose-500 focus:outline-none text-sm font-bold tracking-widest">
-                    <div id="teacher-delete-err" class="hidden mt-2 text-xs font-semibold text-rose-600">Sai mật khẩu.</div>
-                `,
-                actions: [
-                    { label: 'Hủy', className: 'px-4 py-2 rounded-xl bg-slate-100 text-slate-700 font-semibold text-sm', onClick: closeModal },
-                    { label: 'Xóa', className: 'px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white font-semibold text-sm', onClick: () => confirmTeacherDelete(item.id) }
-                ]
-            });
-            setTimeout(() => document.getElementById('teacher-delete-pwd')?.focus(), 60);
-        };
-
-        window.confirmTeacherDelete = async function(id) {
-            const input = document.getElementById('teacher-delete-pwd');
-            const errEl = document.getElementById('teacher-delete-err');
-            if (!input) return;
-            if (input.value.trim() !== TEACHER_DELETE_PASSWORD) {
-                errEl?.classList.remove('hidden');
-                input.focus();
-                input.select();
-                return;
-            }
-            const ok = await deleteResultFromStorage(id);
-            closeModal();
-            showToast(ok ? 'Đã xóa thành tích.' : 'Không thể xóa lúc này.', ok ? 'success' : 'error');
-        };
-
-        window.viewSavedReport = function(id) {
-            const item = allResults.find(r => r.id === id);
-            if (!item) return;
-            const isTD = item.student === 'Tiến Đạt';
+        window.viewHistoryDetail = function(recordId) {
+            const r = allResults.find(item => item.id === recordId);
+            if (!r) return;
+            const isTD = r.student === 'Tiến Đạt';
             const partsHtml = isTD
-                ? `<div class="grid grid-cols-4 gap-2 my-3 text-center text-xs">
-                    <div class="p-2 rounded-lg bg-slate-50">I: <b>${Number(item.p1Score || 0).toFixed(2)}</b>/3</div>
-                    <div class="p-2 rounded-lg bg-slate-50">II: <b>${Number(item.p2Score || 0).toFixed(2)}</b>/2</div>
-                    <div class="p-2 rounded-lg bg-slate-50">III: <b>${Number(item.p3Score || 0).toFixed(2)}</b>/2</div>
-                    <div class="p-2 rounded-lg bg-slate-50">IV: <b>${Number(item.p4Score || 0).toFixed(2)}</b>/3</div>
-                   </div>`
-                : `<div class="grid grid-cols-3 gap-2 my-3 text-center text-xs">
-                    <div class="p-2 rounded-lg bg-slate-50">I: <b>${Number(item.p1Score || 0).toFixed(2)}</b>/3</div>
-                    <div class="p-2 rounded-lg bg-slate-50">II: <b>${Number(item.p2Score || 0).toFixed(2)}</b>/4</div>
-                    <div class="p-2 rounded-lg bg-slate-50">III: <b>${Number(item.p3Score || 0).toFixed(2)}</b>/3</div>
-                   </div>`;
+                ? `Phần I: <b>${Number(r.p1Score || 0).toFixed(2)}</b>/3 • Phần II: <b>${Number(r.p2Score || 0).toFixed(2)}</b>/2 • Phần III: <b>${Number(r.p3Score || 0).toFixed(2)}</b>/2 • Phần IV: <b>${Number(r.p4Score || 0).toFixed(2)}</b>/3`
+                : `Phần I: <b>${Number(r.p1Score || 0).toFixed(2)}</b>/3 • Phần II: <b>${Number(r.p2Score || 0).toFixed(2)}</b>/4 • Phần III: <b>${Number(r.p3Score || 0).toFixed(2)}</b>/3`;
 
             openModal({
-                title: `${item.student} • ${item.examCode || ''}`,
+                title: `${r.student} • ${r.examCode}`,
                 bodyHtml: `
-                    <div class="flex items-center justify-between p-3 rounded-xl bg-slate-900 text-white">
-                        <div class="text-xs text-slate-300">${formatDateVN(item.timestamp)}<br>${escapeHtml(formatRecordTimeSummary(item))}</div>
-                        <div class="text-2xl font-extrabold text-sky-300">${Number(item.totalScore || 0).toFixed(2)}</div>
+                    <div class="space-y-3">
+                        <div class="flex items-baseline justify-between">
+                            <span class="text-3xl font-extrabold text-slate-900">${Number(r.totalScore || 0).toFixed(2)}<span class="text-sm font-medium text-slate-400"> / 10</span></span>
+                            <span class="text-xs text-slate-500">${formatDateTime(r.timestamp)}</span>
+                        </div>
+                        <div class="p-3 rounded-xl bg-slate-50 border border-slate-100 text-xs text-slate-700 leading-relaxed">${partsHtml}</div>
+                        ${r.feedback ? `<div class="text-xs sm:text-sm text-slate-700 whitespace-pre-line leading-relaxed">${escapeHtml(r.feedback)}</div>` : ''}
                     </div>
-                    ${partsHtml}
-                    <div class="p-3.5 rounded-xl bg-slate-50 text-slate-700 text-xs sm:text-sm whitespace-pre-line">${escapeHtml(item.feedback || '')}</div>
                 `,
                 actions: [
-                    { label: 'Xóa', className: 'px-3.5 py-2 rounded-xl text-rose-600 hover:bg-rose-50 font-semibold text-sm', onClick: () => openDeleteResultModal(item.id) },
+                    { label: 'Xóa thành tích', className: 'px-3.5 py-2 rounded-xl text-rose-600 hover:bg-rose-50 font-semibold text-sm', onClick: () => { closeModal(); window.confirmDeleteRecord(r.id); } },
                     { label: 'Đóng', className: 'px-4 py-2 rounded-xl bg-slate-900 text-white font-semibold text-sm', onClick: closeModal }
                 ]
             });
         };
 
+        window.confirmDeleteRecord = function(recordId) {
+            const r = allResults.find(item => item.id === recordId);
+            if (!r) return;
+            openModal({
+                title: 'Xóa thành tích (Giáo viên)',
+                bodyHtml: `
+                    <p class="mb-3">Nhập mật khẩu giáo viên để xóa bài <b>${escapeHtml(r.examCode)}</b> (${Number(r.totalScore || 0).toFixed(2)}đ) của <b>${escapeHtml(r.student)}</b>:</p>
+                    <input type="password" id="teacher-delete-pwd" inputmode="numeric" placeholder="Nhập mật khẩu..."
+                        class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 focus:border-rose-500 focus:outline-none text-sm">
+                    <p id="teacher-delete-err" class="hidden text-xs text-rose-600 font-semibold mt-2">Sai mật khẩu.</p>
+                `,
+                actions: [
+                    { label: 'Hủy', className: 'px-4 py-2 rounded-xl bg-slate-100 text-slate-700 font-semibold text-sm', onClick: closeModal },
+                    {
+                        label: 'Xác nhận xóa',
+                        className: 'px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white font-semibold text-sm',
+                        onClick: async () => {
+                            const pwd = (document.getElementById('teacher-delete-pwd')?.value || '').trim();
+                            if (pwd !== TEACHER_DELETE_PASS) {
+                                document.getElementById('teacher-delete-err')?.classList.remove('hidden');
+                                return;
+                            }
+                            closeModal();
+                            await deleteResultRecord(recordId);
+                        }
+                    }
+                ]
+            });
+            setTimeout(() => {
+                const inp = document.getElementById('teacher-delete-pwd');
+                if (inp) {
+                    inp.focus();
+                    inp.addEventListener('keydown', (e) => {
+                        if (e.key === 'Enter') {
+                            e.preventDefault();
+                            const btns = document.querySelectorAll('#modal-actions button');
+                            btns[btns.length - 1]?.click();
+                        }
+                    });
+                }
+            }, 60);
+        };
+
         // =========================================================================
-        // 4. PROCEDURAL EXAM GENERATOR
+        // 4. PROCEDURAL EXAM GENERATOR (HIGH VARIETY + ANTI-REPEAT)
         // =========================================================================
         const randInt = (min, max) => Math.floor(Math.random() * (max - min + 1)) + min;
         const pick = (arr) => arr[Math.floor(Math.random() * arr.length)];
+        const recentVariantMap = {};
+
+        // Chọn ngẫu nhiên nhưng tránh lặp lại đúng phương án vừa dùng ở đề ngay trước đó
+        function pickFresh(key, arr) {
+            if (!arr || arr.length === 0) return undefined;
+            if (arr.length === 1) return arr[0];
+            const lastIdx = recentVariantMap[key];
+            const indices = arr.map((_, i) => i).filter(i => i !== lastIdx);
+            const chosenIdx = indices[Math.floor(Math.random() * indices.length)];
+            recentVariantMap[key] = chosenIdx;
+            return arr[chosenIdx];
+        }
+
         function shuffle(arr) {
             const a = [...arr];
             for (let i = a.length - 1; i > 0; i--) {
@@ -723,46 +787,67 @@
                 </div>`;
         }
 
-        function generateVectorRatioMC() {
-            const v = pick([
+        function generateVectorRatioMC(keyPrefix = 'vec') {
+            const [A, B, C] = pickFresh(keyPrefix + '_pts', [['M', 'N', 'P'], ['A', 'B', 'C'], ['E', 'F', 'K'], ['P', 'Q', 'R']]);
+            const v = pickFresh(keyPrefix + '_ratio', [
                 {
-                    eq: '$\\overrightarrow{MN} = -3\\overrightarrow{MP}$',
-                    explain: '$\\overrightarrow{MN}, \\overrightarrow{MP}$ ngược hướng và $MN = 3MP$, nên $P$ nằm ngoài $MN$ về phía $M$ với $PM:MN = 1:3$.',
-                    correctPts: [{ name: 'P', pos: 0 }, { name: 'M', pos: 0.25 }, { name: 'N', pos: 1 }],
+                    eq: `$\\overrightarrow{${A}${B}} = -3\\overrightarrow{${A}${C}}$`,
+                    explain: `$\\overrightarrow{${A}${B}}, \\overrightarrow{${A}${C}}$ ngược hướng và $${A}${B} = 3${A}${C}$, nên $${C}$ nằm ngoài đoạn $${A}${B}$ về phía $${A}$ với $${C}${A}:${A}${B} = 1:3$.`,
+                    correctPts: [{ name: C, pos: 0 }, { name: A, pos: 0.25 }, { name: B, pos: 1 }],
                     wrongSets: [
-                        [{ name: 'M', pos: 0 }, { name: 'P', pos: 0.25 }, { name: 'N', pos: 1 }],
-                        [{ name: 'M', pos: 0 }, { name: 'N', pos: 0.75 }, { name: 'P', pos: 1 }],
-                        [{ name: 'M', pos: 0 }, { name: 'P', pos: 0.75 }, { name: 'N', pos: 1 }]
+                        [{ name: A, pos: 0 }, { name: C, pos: 0.25 }, { name: B, pos: 1 }],
+                        [{ name: A, pos: 0 }, { name: B, pos: 0.75 }, { name: C, pos: 1 }],
+                        [{ name: A, pos: 0 }, { name: C, pos: 0.75 }, { name: B, pos: 1 }]
                     ]
                 },
                 {
-                    eq: '$\\overrightarrow{MN} = 4\\overrightarrow{MP}$',
-                    explain: '$\\overrightarrow{MN}, \\overrightarrow{MP}$ cùng hướng và $MN = 4MP$, nên $P$ nằm giữa $M, N$ với $MP:PN = 1:3$.',
-                    correctPts: [{ name: 'M', pos: 0 }, { name: 'P', pos: 0.25 }, { name: 'N', pos: 1 }],
+                    eq: `$\\overrightarrow{${A}${B}} = 4\\overrightarrow{${A}${C}}$`,
+                    explain: `$\\overrightarrow{${A}${B}}, \\overrightarrow{${A}${C}}$ cùng hướng và $${A}${B} = 4${A}${C}$, nên $${C}$ nằm giữa $${A}, ${B}$ với $${A}${C}:${C}${B} = 1:3$.`,
+                    correctPts: [{ name: A, pos: 0 }, { name: C, pos: 0.25 }, { name: B, pos: 1 }],
                     wrongSets: [
-                        [{ name: 'P', pos: 0 }, { name: 'M', pos: 0.25 }, { name: 'N', pos: 1 }],
-                        [{ name: 'M', pos: 0 }, { name: 'P', pos: 0.75 }, { name: 'N', pos: 1 }],
-                        [{ name: 'M', pos: 0 }, { name: 'N', pos: 0.75 }, { name: 'P', pos: 1 }]
+                        [{ name: C, pos: 0 }, { name: A, pos: 0.25 }, { name: B, pos: 1 }],
+                        [{ name: A, pos: 0 }, { name: C, pos: 0.75 }, { name: B, pos: 1 }],
+                        [{ name: A, pos: 0 }, { name: B, pos: 0.75 }, { name: C, pos: 1 }]
                     ]
                 },
                 {
-                    eq: '$\\overrightarrow{MP} = 3\\overrightarrow{PN}$',
-                    explain: '$\\overrightarrow{MP}, \\overrightarrow{PN}$ cùng hướng và $MP = 3PN$, nên $P$ nằm giữa $M, N$ với $MP:PN = 3:1$.',
-                    correctPts: [{ name: 'M', pos: 0 }, { name: 'P', pos: 0.75 }, { name: 'N', pos: 1 }],
+                    eq: `$\\overrightarrow{${A}${C}} = 3\\overrightarrow{${C}${B}}$`,
+                    explain: `$\\overrightarrow{${A}${C}}, \\overrightarrow{${C}${B}}$ cùng hướng và $${A}${C} = 3${C}${B}$, nên $${C}$ nằm giữa $${A}, ${B}$ với $${A}${C}:${C}${B} = 3:1$.`,
+                    correctPts: [{ name: A, pos: 0 }, { name: C, pos: 0.75 }, { name: B, pos: 1 }],
                     wrongSets: [
-                        [{ name: 'M', pos: 0 }, { name: 'P', pos: 0.25 }, { name: 'N', pos: 1 }],
-                        [{ name: 'P', pos: 0 }, { name: 'M', pos: 0.25 }, { name: 'N', pos: 1 }],
-                        [{ name: 'M', pos: 0 }, { name: 'N', pos: 0.75 }, { name: 'P', pos: 1 }]
+                        [{ name: A, pos: 0 }, { name: C, pos: 0.25 }, { name: B, pos: 1 }],
+                        [{ name: C, pos: 0 }, { name: A, pos: 0.25 }, { name: B, pos: 1 }],
+                        [{ name: A, pos: 0 }, { name: B, pos: 0.75 }, { name: C, pos: 1 }]
                     ]
                 },
                 {
-                    eq: '$\\overrightarrow{NP} = -\\frac{1}{3}\\overrightarrow{NM}$',
-                    explain: '$\\overrightarrow{NP}, \\overrightarrow{NM}$ ngược hướng và $MN = 3NP$, nên $P$ nằm ngoài $MN$ về phía $N$ với $MN:NP = 3:1$.',
-                    correctPts: [{ name: 'M', pos: 0 }, { name: 'N', pos: 0.75 }, { name: 'P', pos: 1 }],
+                    eq: `$\\overrightarrow{${B}${C}} = -\\dfrac{1}{3}\\overrightarrow{${B}${A}}$`,
+                    explain: `$\\overrightarrow{${B}${C}}, \\overrightarrow{${B}${A}}$ ngược hướng và $${A}${B} = 3${B}${C}$, nên $${C}$ nằm ngoài đoạn $${A}${B}$ về phía $${B}$ với $${A}${B}:${B}${C} = 3:1$.`,
+                    correctPts: [{ name: A, pos: 0 }, { name: B, pos: 0.75 }, { name: C, pos: 1 }],
                     wrongSets: [
-                        [{ name: 'P', pos: 0 }, { name: 'M', pos: 0.25 }, { name: 'N', pos: 1 }],
-                        [{ name: 'M', pos: 0 }, { name: 'P', pos: 0.75 }, { name: 'N', pos: 1 }],
-                        [{ name: 'M', pos: 0 }, { name: 'P', pos: 0.25 }, { name: 'N', pos: 1 }]
+                        [{ name: C, pos: 0 }, { name: A, pos: 0.25 }, { name: B, pos: 1 }],
+                        [{ name: A, pos: 0 }, { name: C, pos: 0.75 }, { name: B, pos: 1 }],
+                        [{ name: A, pos: 0 }, { name: C, pos: 0.25 }, { name: B, pos: 1 }]
+                    ]
+                },
+                {
+                    eq: `$\\overrightarrow{${A}${C}} = \\dfrac{1}{2}\\overrightarrow{${A}${B}}$`,
+                    explain: `$${C}$ là trung điểm của đoạn thẳng $${A}${B}$.`,
+                    correctPts: [{ name: A, pos: 0 }, { name: C, pos: 0.5 }, { name: B, pos: 1 }],
+                    wrongSets: [
+                        [{ name: A, pos: 0 }, { name: C, pos: 0.25 }, { name: B, pos: 1 }],
+                        [{ name: A, pos: 0 }, { name: C, pos: 0.75 }, { name: B, pos: 1 }],
+                        [{ name: C, pos: 0 }, { name: A, pos: 0.5 }, { name: B, pos: 1 }]
+                    ]
+                },
+                {
+                    eq: `$\\overrightarrow{${C}${A}} + \\overrightarrow{${C}${B}} = \\vec{0}$`,
+                    explain: `$\\overrightarrow{${C}${A}} + \\overrightarrow{${C}${B}} = \\vec{0} \\Leftrightarrow ${C}$ là trung điểm của $${A}${B}$.`,
+                    correctPts: [{ name: A, pos: 0 }, { name: C, pos: 0.5 }, { name: B, pos: 1 }],
+                    wrongSets: [
+                        [{ name: C, pos: 0 }, { name: A, pos: 0.25 }, { name: B, pos: 1 }],
+                        [{ name: A, pos: 0 }, { name: B, pos: 0.5 }, { name: C, pos: 1 }],
+                        [{ name: A, pos: 0 }, { name: C, pos: 0.25 }, { name: B, pos: 1 }]
                     ]
                 }
             ]);
@@ -776,7 +861,7 @@
 
             return buildShuffledMC({
                 topic: 'Vectơ',
-                question: `Trên đường thẳng $MN$ lấy điểm $P$ sao cho ${v.eq}. Điểm $P$ được xác định đúng trong hình nào?`,
+                question: `Trên đường thẳng $${A}${B}$ lấy điểm $${C}$ sao cho ${v.eq}. Điểm $${C}$ được xác định đúng trong hình nào?`,
                 svgHtml: `<div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5 my-3">${allConfigs.map((c, i) => createVectorSegmentSVG(names[i], c.pts)).join('')}</div>`,
                 correctOption: names[okIdx],
                 wrongOptions: names.filter((_, i) => i !== okIdx),
@@ -788,269 +873,511 @@
             const code = 'BV-' + randInt(1000, 9999);
             const p1 = [];
 
-            // 1. BPT bậc nhất hai ẩn
-            {
-                const x0 = pick([-2, -1, 1, 2, 3, 4]), y0 = pick([-3, -2, -1, 1, 2]);
-                const candidates = [
-                    { a: 1, b: 2, c: -3, op: '>' }, { a: 2, b: -1, c: -4, op: '<' },
-                    { a: 1, b: 3, c: 1, op: '<' }, { a: -1, b: 2, c: 3, op: '>' },
-                    { a: 3, b: -2, c: 1, op: '<' }, { a: -2, b: -1, c: 5, op: '>' },
-                    { a: 2, b: 1, c: -5, op: '>' }, { a: -1, b: -3, c: -1, op: '<' }
-                ];
-                const evalIneq = c => c.op === '>' ? (c.a * x0 + c.b * y0 + c.c > 0) : (c.a * x0 + c.b * y0 + c.c < 0);
-                const trues = shuffle(candidates.filter(evalIneq));
-                const falses = shuffle(candidates.filter(c => !evalIneq(c)));
-                let target, wrongs;
-                if (Math.random() < 0.6 && trues.length >= 1 && falses.length >= 3) {
-                    target = trues[0]; wrongs = falses.slice(0, 3);
-                } else if (falses.length >= 1 && trues.length >= 3) {
-                    target = falses[0]; wrongs = trues.slice(0, 3);
-                } else {
-                    target = { a: 1, b: 1, c: -(x0 + y0) + 2, op: '>' };
-                    wrongs = [
-                        { a: 1, b: 1, c: -(x0 + y0) - 2, op: '>' },
-                        { a: 2, b: -1, c: -(2 * x0 - y0) - 3, op: '>' },
-                        { a: 1, b: -2, c: -(x0 - 2 * y0) + 3, op: '<' }
+            // Câu 1: BPT bậc nhất hai ẩn (3 kiểu hỏi)
+            p1.push(pickFresh('bv_p1_1', [
+                () => {
+                    const x0 = pick([-3, -2, -1, 1, 2, 3, 4]), y0 = pick([-3, -2, -1, 1, 2, 3]);
+                    const candidates = [
+                        { a: 1, b: 2, c: -3, op: '>' }, { a: 2, b: -1, c: -4, op: '<' },
+                        { a: 1, b: 3, c: 1, op: '<' }, { a: -1, b: 2, c: 3, op: '>' },
+                        { a: 3, b: -2, c: 1, op: '<' }, { a: -2, b: -1, c: 5, op: '>' },
+                        { a: 2, b: 1, c: -5, op: '>' }, { a: -1, b: -3, c: -1, op: '<' }
                     ];
+                    const evalIneq = c => c.op === '>' ? (c.a * x0 + c.b * y0 + c.c > 0) : (c.a * x0 + c.b * y0 + c.c < 0);
+                    const trues = shuffle(candidates.filter(evalIneq));
+                    const falses = shuffle(candidates.filter(c => !evalIneq(c)));
+                    let target, wrongs;
+                    if (Math.random() < 0.55 && trues.length >= 1 && falses.length >= 3) {
+                        target = trues[0]; wrongs = falses.slice(0, 3);
+                    } else if (falses.length >= 1 && trues.length >= 3) {
+                        target = falses[0]; wrongs = trues.slice(0, 3);
+                    } else {
+                        target = { a: 1, b: 1, c: -(x0 + y0) + 2, op: '>' };
+                        wrongs = [
+                            { a: 1, b: 1, c: -(x0 + y0) - 2, op: '>' },
+                            { a: 2, b: -1, c: -(2 * x0 - y0) - 3, op: '>' },
+                            { a: 1, b: -2, c: -(x0 - 2 * y0) + 3, op: '<' }
+                        ];
+                    }
+                    const isSol = evalIneq(target);
+                    const fmt = c => `$${fmtLinearExpr(c.a, c.b, c.c)} ${c.op} 0$`;
+                    const val = target.a * x0 + target.b * y0 + target.c;
+                    return buildShuffledMC({
+                        topic: 'Bất phương trình & Hệ BPT',
+                        question: `Cặp số $(${x0}; ${y0})$ ${isSol ? 'là nghiệm' : 'không là nghiệm'} của bất phương trình nào sau đây?`,
+                        correctOption: fmt(target), wrongOptions: wrongs.map(fmt),
+                        explanation: `Thay $(${x0}; ${y0})$ vào ${fmt(target)} được $${val} ${target.op} 0$ (${isSol ? 'đúng' : 'sai'}).`
+                    });
+                },
+                () => {
+                    const a = pick([2, 3, -2, -3]), b = pick([-3, -2, 2, 3]), c = randInt(-4, 5);
+                    const pts = [[1, 2], [-1, 3], [2, -1], [0, -2], [-2, -1], [3, 0], [1, -3], [-3, 1]];
+                    const okPts = shuffle(pts.filter(([x, y]) => a * x + b * y + c < 0));
+                    const badPts = shuffle(pts.filter(([x, y]) => a * x + b * y + c >= 0));
+                    const askIn = okPts.length >= 1 && badPts.length >= 3;
+                    const target = askIn ? okPts[0] : (badPts[0] || [0, 0]);
+                    const wrongs = askIn ? badPts.slice(0, 3) : okPts.slice(0, 3);
+                    if (wrongs.length < 3) {
+                        const x0 = 2, y0 = -1, v = a * x0 + b * y0;
+                        return buildShuffledMC({
+                            topic: 'Bất phương trình & Hệ BPT',
+                            question: `Miền nghiệm của bất phương trình $${fmtLinearExpr(a, b, 0)} < ${v + 2}$ chứa điểm nào?`,
+                            correctOption: `$(${x0}; ${y0})$`,
+                            wrongOptions: [`$(${x0 + (a > 0 ? 3 : -3)}; ${y0})$`, `$(${x0}; ${y0 + (b > 0 ? 3 : -3)})$`, `$(${x0 + (a > 0 ? 2 : -2)}; ${y0 + (b > 0 ? 2 : -2)})$`],
+                            explanation: `Thay $(${x0}; ${y0})$ được $${v} < ${v + 2}$ (đúng).`
+                        });
+                    }
+                    const val = a * target[0] + b * target[1] + c;
+                    return buildShuffledMC({
+                        topic: 'Bất phương trình & Hệ BPT',
+                        question: `Điểm nào sau đây ${askIn ? 'thuộc' : 'không thuộc'} miền nghiệm của bất phương trình $${fmtLinearExpr(a, b, c)} < 0$?`,
+                        correctOption: `$(${target[0]}; ${target[1]})$`,
+                        wrongOptions: wrongs.map(p => `$(${p[0]}; ${p[1]})$`),
+                        explanation: `Thay $(${target[0]}; ${target[1]})$ vào vế trái được $${val}$ (${askIn ? '$< 0$, đúng' : '$\\ge 0$, sai'}).`
+                    });
+                },
+                () => {
+                    const askLinear = Math.random() < 0.5;
+                    const lin = [`$${randInt(2, 5)}x - ${randInt(2, 4)}y \\ge ${randInt(1, 9)}$`, `$x + ${randInt(2, 5)}y < ${randInt(3, 8)}$`, `$-${randInt(2, 4)}x + y \\le 0$`];
+                    const nonLin = [`$${randInt(2, 4)}x^2 - y > ${randInt(1, 5)}$`, `$x + ${randInt(2, 3)}y^2 \\le 4$`, `$2xy - x < 3$`];
+                    return buildShuffledMC({
+                        topic: 'Bất phương trình & Hệ BPT',
+                        question: askLinear
+                            ? 'Bất phương trình nào sau đây <b>là</b> bất phương trình bậc nhất hai ẩn?'
+                            : 'Bất phương trình nào sau đây <b>không phải</b> là bất phương trình bậc nhất hai ẩn?',
+                        correctOption: askLinear ? lin[0] : nonLin[0],
+                        wrongOptions: askLinear ? nonLin : lin,
+                        explanation: askLinear ? 'Có dạng $ax + by \\ge c$ với $a, b$ không đồng thời bằng $0$.' : 'Chứa ẩn bậc hai ($x^2$) nên không phải BPT bậc nhất hai ẩn.'
+                    });
                 }
-                const isSol = evalIneq(target);
-                const fmt = c => `$${fmtLinearExpr(c.a, c.b, c.c)} ${c.op} 0$`;
-                const val = target.a * x0 + target.b * y0 + target.c;
-                p1.push(buildShuffledMC({
-                    topic: 'Bất phương trình & Hệ BPT',
-                    question: `Cặp số $(${x0}; ${y0})$ ${isSol ? 'là nghiệm' : 'không là nghiệm'} của bất phương trình nào sau đây?`,
-                    correctOption: fmt(target),
-                    wrongOptions: wrongs.map(fmt),
-                    explanation: `Thay $(${x0}; ${y0})$ vào ${fmt(target)} được vế trái bằng $${val}$, mệnh đề $${val} ${target.op} 0$ ${isSol ? 'đúng' : 'sai'}.`
-                }));
-            }
+            ])());
 
-            // 2. Định lí côsin / sin
-            {
-                if (Math.random() < 0.5) {
+            // Câu 2: Công thức Hệ thức lượng (4 kiểu hỏi)
+            p1.push(pickFresh('bv_p1_2', [
+                () => {
                     const m = pick([
                         { ok: '$a^2 = b^2 + c^2 - 2bc\\cos A$', w: ['$a^2 = b^2 + c^2 + 2bc\\cos A$', '$a^2 = b^2 - c^2 - 2bc\\cos A$', '$a^2 = b^2 + c^2 - bc\\cos A$'] },
                         { ok: '$b^2 = a^2 + c^2 - 2ac\\cos B$', w: ['$b^2 = a^2 + c^2 + 2ac\\cos B$', '$b^2 = a^2 - c^2 - 2ac\\cos B$', '$b^2 = a^2 + c^2 - ac\\cos B$'] },
                         { ok: '$c^2 = a^2 + b^2 - 2ab\\cos C$', w: ['$c^2 = a^2 + b^2 + 2ab\\cos C$', '$c^2 = a^2 - b^2 - 2ab\\cos C$', '$c^2 = a^2 + b^2 - ab\\cos C$'] }
                     ]);
-                    p1.push(buildShuffledMC({
+                    return buildShuffledMC({
                         topic: 'Hệ thức lượng tam giác',
-                        question: 'Trong tam giác $ABC$, định lí côsin được phát biểu theo công thức nào sau đây?',
+                        question: 'Trong tam giác $ABC$, định lí côsin được viết theo công thức nào sau đây?',
                         correctOption: m.ok, wrongOptions: m.w,
                         explanation: `Theo định lí côsin trong tam giác $ABC$: ${m.ok}.`
-                    }));
-                } else {
-                    p1.push(buildShuffledMC({
-                        topic: 'Hệ thức lượng tam giác',
-                        question: 'Trong tam giác $ABC$, khẳng định nào đúng theo định lí sin?',
-                        correctOption: '$\\dfrac{a}{\\sin A} = \\dfrac{b}{\\sin B}$',
-                        wrongOptions: ['$\\dfrac{a}{\\sin B} = \\dfrac{b}{\\sin A}$', '$\\dfrac{a}{\\cos A} = \\dfrac{b}{\\cos B}$', '$\\dfrac{a}{\\sin A} = \\dfrac{b}{\\cos B}$'],
-                        explanation: 'Định lí sin: $\\dfrac{a}{\\sin A} = \\dfrac{b}{\\sin B} = \\dfrac{c}{\\sin C} = 2R$.'
-                    }));
-                }
-            }
-
-            // 3. Hệ BPT bậc nhất hai ẩn
-            {
-                const askNot = Math.random() < 0.5;
-                const lin = [
-                    `$\\begin{cases} ${randInt(2, 4)}x + y \\ge ${randInt(3, 9)} \\\\ -x + ${randInt(2, 3)}y \\le ${randInt(4, 8)} \\end{cases}$`,
-                    `$\\begin{cases} x \\ge ${randInt(1, 3)} \\\\ ${randInt(2, 4)}x - ${randInt(2, 5)}y < ${randInt(5, 10)} \\end{cases}$`,
-                    `$\\begin{cases} -x + y \\le ${randInt(2, 6)} \\\\ ${randInt(2, 5)}x + ${randInt(2, 3)}y > 0 \\end{cases}$`
-                ];
-                const nonLin = [
-                    `$\\begin{cases} x + ${randInt(2, 4)}y \\ge ${randInt(3, 7)} \\\\ ${randInt(2, 3)}x - y^2 < ${randInt(1, 5)} \\end{cases}$`,
-                    `$\\begin{cases} x^2 + y > ${randInt(2, 5)} \\\\ 3x - 2y \\le ${randInt(4, 9)} \\end{cases}$`,
-                    `$\\begin{cases} x + y \\ge 4 \\\\ 2xy - y < 5 \\end{cases}$`
-                ];
-                p1.push(buildShuffledMC({
-                    topic: 'Bất phương trình & Hệ BPT',
-                    question: askNot
-                        ? 'Hệ bất phương trình nào sau đây <b>không phải</b> là hệ bất phương trình bậc nhất hai ẩn?'
-                        : 'Hệ bất phương trình nào sau đây <b>là</b> hệ bất phương trình bậc nhất hai ẩn?',
-                    correctOption: askNot ? nonLin[0] : lin[0],
-                    wrongOptions: askNot ? lin : nonLin,
-                    explanation: askNot ? 'Chứa hạng tử bậc hai ($y^2$) nên không phải hệ BPT bậc nhất hai ẩn.' : 'Các ẩn $x, y$ đều có bậc nhất và không có tích $xy$.'
-                }));
-            }
-
-            // 4. Tính cạnh tam giác (Côsin)
-            {
-                const t = pick([
-                    { b: 6, c: 10, ang: 120, cos: '-\\frac{1}{2}', a: 14 },
-                    { b: 3, c: 5, ang: 120, cos: '-\\frac{1}{2}', a: 7 },
-                    { b: 7, c: 8, ang: 120, cos: '-\\frac{1}{2}', a: 13 },
-                    { b: 5, c: 8, ang: 60, cos: '\\frac{1}{2}', a: 7 },
-                    { b: 7, c: 15, ang: 60, cos: '\\frac{1}{2}', a: 13 }
-                ]);
-                p1.push(buildShuffledMC({
+                    });
+                },
+                () => buildShuffledMC({
                     topic: 'Hệ thức lượng tam giác',
-                    question: `Cho tam giác $ABC$ có $AC = ${t.b}, AB = ${t.c}, \\widehat{A} = ${t.ang}^\\circ$. Độ dài cạnh $BC$ bằng:`,
-                    correctOption: `$${t.a}$`,
-                    wrongOptions: [`$${t.a - 1}$`, `$${t.a + 1}$`, `$${t.a + 2}$`],
-                    explanation: `$BC^2 = ${t.c}^2 + ${t.b}^2 - 2\\cdot ${t.c}\\cdot ${t.b}\\cdot\\left(${t.cos}\\right) = ${t.a * t.a} \\Rightarrow BC = ${t.a}$.`
-                }));
-            }
+                    question: 'Trong tam giác $ABC$ có bán kính đường tròn ngoại tiếp $R$, khẳng định nào đúng theo định lí sin?',
+                    correctOption: '$\\dfrac{a}{\\sin A} = 2R$',
+                    wrongOptions: ['$\\dfrac{a}{\\sin A} = R$', '$\\dfrac{a}{\\cos A} = 2R$', '$a\\sin A = 2R$'],
+                    explanation: 'Định lí sin: $\\dfrac{a}{\\sin A} = \\dfrac{b}{\\sin B} = \\dfrac{c}{\\sin C} = 2R$.'
+                }),
+                () => buildShuffledMC({
+                    topic: 'Hệ thức lượng tam giác',
+                    question: 'Trong tam giác $ABC$ với nửa chu vi $p$ và bán kính ngoại tiếp $R$, công thức tính diện tích nào sau đây <b>sai</b>?',
+                    correctOption: '$S = \\dfrac{1}{2}bc\\cos A$',
+                    wrongOptions: ['$S = \\dfrac{1}{2}bc\\sin A$', '$S = \\dfrac{abc}{4R}$', '$S = \\sqrt{p(p-a)(p-b)(p-c)}$'],
+                    explanation: 'Công thức diện tích dùng $\\sin A$ ($S = \\dfrac{1}{2}bc\\sin A$), không dùng $\\cos A$.'
+                }),
+                () => buildShuffledMC({
+                    topic: 'Hệ thức lượng tam giác',
+                    question: 'Trong tam giác $ABC$, hệ quả định lí côsin cho góc $A$ là:',
+                    correctOption: '$\\cos A = \\dfrac{b^2 + c^2 - a^2}{2bc}$',
+                    wrongOptions: ['$\\cos A = \\dfrac{b^2 + c^2 + a^2}{2bc}$', '$\\cos A = \\dfrac{a^2 + c^2 - b^2}{2bc}$', '$\\cos A = \\dfrac{b^2 + c^2 - a^2}{bc}$'],
+                    explanation: 'Từ $a^2 = b^2 + c^2 - 2bc\\cos A$ suy ra $\\cos A = \\dfrac{b^2 + c^2 - a^2}{2bc}$.'
+                })
+            ])());
 
-            // 5. Kí hiệu vectơ
-            {
-                const [s, e] = pick([['B', 'A'], ['D', 'C'], ['M', 'N'], ['P', 'Q']]);
-                p1.push(buildShuffledMC({
+            // Câu 3: Hệ BPT bậc nhất hai ẩn (3 kiểu hỏi)
+            p1.push(pickFresh('bv_p1_3', [
+                () => {
+                    const lin = [
+                        `$\\begin{cases} ${randInt(2, 4)}x + y \\ge ${randInt(3, 9)} \\\\ -x + ${randInt(2, 3)}y \\le ${randInt(4, 8)} \\end{cases}$`,
+                        `$\\begin{cases} x \\ge ${randInt(1, 3)} \\\\ ${randInt(2, 4)}x - ${randInt(2, 5)}y < ${randInt(5, 10)} \\end{cases}$`,
+                        `$\\begin{cases} -x + y \\le ${randInt(2, 6)} \\\\ ${randInt(2, 5)}x + ${randInt(2, 3)}y > 0 \\end{cases}$`
+                    ];
+                    const nonLin = `$\\begin{cases} x + ${randInt(2, 4)}y \\ge ${randInt(3, 7)} \\\\ ${randInt(2, 3)}x - y^2 < ${randInt(1, 5)} \\end{cases}$`;
+                    return buildShuffledMC({
+                        topic: 'Bất phương trình & Hệ BPT',
+                        question: 'Hệ bất phương trình nào sau đây <b>không phải</b> là hệ bất phương trình bậc nhất hai ẩn?',
+                        correctOption: nonLin, wrongOptions: lin,
+                        explanation: 'Chứa hạng tử bậc hai ($y^2$) nên không phải hệ BPT bậc nhất hai ẩn.'
+                    });
+                },
+                () => {
+                    const lin = `$\\begin{cases} ${randInt(2, 4)}x - y \\le ${randInt(3, 8)} \\\\ x + ${randInt(2, 3)}y > ${randInt(1, 5)} \\end{cases}$`;
+                    const nonLin = [
+                        `$\\begin{cases} x^2 + y > ${randInt(2, 5)} \\\\ 3x - 2y \\le ${randInt(4, 9)} \\end{cases}$`,
+                        `$\\begin{cases} x + y \\ge 4 \\\\ 2xy - y < 5 \\end{cases}$`,
+                        `$\\begin{cases} 3x + \\dfrac{1}{y} \\le 6 \\\\ x - y > 1 \\end{cases}$`
+                    ];
+                    return buildShuffledMC({
+                        topic: 'Bất phương trình & Hệ BPT',
+                        question: 'Hệ bất phương trình nào sau đây <b>là</b> hệ bất phương trình bậc nhất hai ẩn?',
+                        correctOption: lin, wrongOptions: nonLin,
+                        explanation: 'Mọi bất phương trình trong hệ đều là bất phương trình bậc nhất hai ẩn $x, y$.'
+                    });
+                },
+                () => {
+                    const k = randInt(4, 8);
+                    return buildShuffledMC({
+                        topic: 'Bất phương trình & Hệ BPT',
+                        question: `Điểm nào sau đây thuộc miền nghiệm của hệ $\\begin{cases} x + y \\le ${k} \\\\ x - y \\ge 1 \\end{cases}$?`,
+                        correctOption: `$(3; 1)$`,
+                        wrongOptions: [`$(1; 3)$`, `$(${k}; 1)$`, `$(0; 2)$`],
+                        explanation: `Thay $(3; 1)$: $3 + 1 = 4 \\le ${k}$ và $3 - 1 = 2 \\ge 1$ (đều thỏa mãn).`
+                    });
+                }
+            ])());
+
+            // Câu 4: Tính toán Hệ thức lượng tam giác (3 kiểu hỏi)
+            p1.push(pickFresh('bv_p1_4', [
+                () => {
+                    const t = pick([
+                        { b: 6, c: 10, ang: 120, cos: '-\\frac{1}{2}', a: 14 },
+                        { b: 3, c: 5, ang: 120, cos: '-\\frac{1}{2}', a: 7 },
+                        { b: 7, c: 8, ang: 120, cos: '-\\frac{1}{2}', a: 13 },
+                        { b: 5, c: 8, ang: 60, cos: '\\frac{1}{2}', a: 7 },
+                        { b: 7, c: 15, ang: 60, cos: '\\frac{1}{2}', a: 13 },
+                        { b: 3, c: 8, ang: 60, cos: '\\frac{1}{2}', a: 7 }
+                    ]);
+                    return buildShuffledMC({
+                        topic: 'Hệ thức lượng tam giác',
+                        question: `Cho tam giác $ABC$ có $AC = ${t.b}, AB = ${t.c}, \\widehat{A} = ${t.ang}^\\circ$. Độ dài cạnh $BC$ bằng:`,
+                        correctOption: `$${t.a}$`,
+                        wrongOptions: [`$${t.a - 1}$`, `$${t.a + 1}$`, `$${t.a + 2}$`],
+                        explanation: `$BC^2 = ${t.c}^2 + ${t.b}^2 - 2\\cdot ${t.c}\\cdot ${t.b}\\cdot\\left(${t.cos}\\right) = ${t.a * t.a} \\Rightarrow BC = ${t.a}$.`
+                    });
+                },
+                () => {
+                    const s = pick([
+                        { b: 4, c: 6, ang: 30, ok: '$6$', w: ['$12$', '$6\\sqrt{3}$', '$3\\sqrt{3}$'], ex: '$S = \\dfrac{1}{2}\\cdot 4\\cdot 6\\cdot \\sin 30^\\circ = 6$.' },
+                        { b: 6, c: 8, ang: 60, ok: '$12\\sqrt{3}$', w: ['$24$', '$24\\sqrt{3}$', '$12$'], ex: '$S = \\dfrac{1}{2}\\cdot 6\\cdot 8\\cdot \\sin 60^\\circ = 12\\sqrt{3}$.' },
+                        { b: 8, c: 10, ang: 150, ok: '$20$', w: ['$40$', '$20\\sqrt{3}$', '$10\\sqrt{3}$'], ex: '$S = \\dfrac{1}{2}\\cdot 8\\cdot 10\\cdot \\sin 150^\\circ = 20$.' },
+                        { b: 4, c: 10, ang: 120, ok: '$10\\sqrt{3}$', w: ['$20$', '$20\\sqrt{3}$', '$10$'], ex: '$S = \\dfrac{1}{2}\\cdot 4\\cdot 10\\cdot \\sin 120^\\circ = 10\\sqrt{3}$.' }
+                    ]);
+                    return buildShuffledMC({
+                        topic: 'Hệ thức lượng tam giác',
+                        question: `Cho tam giác $ABC$ có $b = ${s.b}, c = ${s.c}, \\widehat{A} = ${s.ang}^\\circ$. Diện tích tam giác $ABC$ là:`,
+                        correctOption: s.ok, wrongOptions: s.w, explanation: s.ex
+                    });
+                },
+                () => {
+                    const k = pick([4, 6, 8, 10]);
+                    const ang = pick([30, 150]);
+                    return buildShuffledMC({
+                        topic: 'Hệ thức lượng tam giác',
+                        question: `Cho tam giác $ABC$ có $BC = ${k}$ và $\\widehat{A} = ${ang}^\\circ$. Bán kính đường tròn ngoại tiếp $R$ của tam giác $ABC$ là:`,
+                        correctOption: `$${k}$`,
+                        wrongOptions: [`$${k / 2}$`, `$${k * 2}$`, `$${k}\\sqrt{3}$`],
+                        explanation: `$R = \\dfrac{BC}{2\\sin A} = \\dfrac{${k}}{2\\cdot \\frac{1}{2}} = ${k}$.`
+                    });
+                }
+            ])());
+
+            // Câu 5: Khái niệm vectơ (3 kiểu hỏi)
+            p1.push(pickFresh('bv_p1_5', [
+                () => {
+                    const [s, e] = pick([['B', 'A'], ['D', 'C'], ['M', 'N'], ['P', 'Q'], ['E', 'F']]);
+                    return buildShuffledMC({
+                        topic: 'Vectơ',
+                        question: `Vectơ có điểm đầu là $${s}$ và điểm cuối là $${e}$ được kí hiệu là:`,
+                        correctOption: `$\\overrightarrow{${s}${e}}$`,
+                        wrongOptions: [`$\\overrightarrow{${e}${s}}$`, `$|\\overrightarrow{${s}${e}}|$`, `$${s}${e}$`],
+                        explanation: `Viết điểm đầu trước, điểm cuối sau kèm mũi tên phía trên: $\\overrightarrow{${s}${e}}$.`
+                    });
+                },
+                () => {
+                    const n = pick([3, 4, 5]);
+                    const ans = n * (n - 1);
+                    return buildShuffledMC({
+                        topic: 'Vectơ',
+                        question: `Từ $${n}$ điểm phân biệt, có thể lập được bao nhiêu vectơ khác vectơ-không có điểm đầu và điểm cuối lấy từ các điểm đó?`,
+                        correctOption: `$${ans}$`,
+                        wrongOptions: [`$${ans / 2}$`, `$${n * n}$`, `$${ans + n}$`],
+                        explanation: `Mỗi điểm đầu có $${n}$ cách chọn, điểm cuối khác điểm đầu có $${n - 1}$ cách chọn $\\Rightarrow ${n}\\cdot ${n - 1} = ${ans}$ vectơ.`
+                    });
+                },
+                () => buildShuffledMC({
                     topic: 'Vectơ',
-                    question: `Vectơ có điểm đầu là $${s}$ và điểm cuối là $${e}$ được kí hiệu là:`,
-                    correctOption: `$\\overrightarrow{${s}${e}}$`,
-                    wrongOptions: [`$\\overrightarrow{${e}${s}}$`, `$|\\overrightarrow{${s}${e}}|$`, `$${s}${e}$`],
-                    explanation: `Viết điểm đầu trước, điểm cuối sau kèm mũi tên phía trên: $\\overrightarrow{${s}${e}}$.`
-                }));
-            }
+                    question: 'Hai vectơ được gọi là <b>bằng nhau</b> khi và chỉ khi chúng:',
+                    correctOption: 'Cùng hướng và cùng độ dài.',
+                    wrongOptions: ['Cùng phương và cùng độ dài.', 'Có giá song song và cùng độ dài.', 'Ngược hướng và cùng độ dài.'],
+                    explanation: 'Định nghĩa: $\\vec{a} = \\vec{b}$ khi và chỉ khi chúng cùng hướng và cùng độ dài.'
+                })
+            ])());
 
-            // 6. Tọa độ vectơ theo i, j
-            {
-                const x = pick([-5, -4, -3, -2, 2, 3, 4, 5]);
-                let y = pick([-5, -4, -3, -2, 2, 3, 4, 5]);
-                while (Math.abs(x) === Math.abs(y)) y = pick([-5, -4, -3, -2, 2, 3, 4, 5]);
-                const expr = `${x}\\vec{i} ${y > 0 ? '+ ' + y : '- ' + Math.abs(y)}\\vec{j}`;
-                p1.push(buildShuffledMC({
-                    topic: 'Tọa độ Oxy',
-                    question: `Trong mặt phẳng $Oxy$, cho $\\vec{a} = ${expr}$. Tọa độ của $\\vec{a}$ là:`,
-                    correctOption: `$(${x}; ${y})$`,
-                    wrongOptions: [`$(${-x}; ${y})$`, `$(${x}; ${-y})$`, `$(${-x}; ${-y})$`],
-                    explanation: `$\\vec{a} = x\\vec{i} + y\\vec{j} \\Leftrightarrow \\vec{a} = (${x}; ${y})$.`
-                }));
-            }
+            // Câu 6: Tọa độ vectơ (3 kiểu hỏi)
+            p1.push(pickFresh('bv_p1_6', [
+                () => {
+                    const x = pick([-5, -4, -3, -2, 2, 3, 4, 5]);
+                    let y = pick([-5, -4, -3, -2, 2, 3, 4, 5]);
+                    while (Math.abs(x) === Math.abs(y)) y = pick([-5, -4, -3, -2, 2, 3, 4, 5]);
+                    const expr = `${x}\\vec{i} ${y > 0 ? '+ ' + y : '- ' + Math.abs(y)}\\vec{j}`;
+                    return buildShuffledMC({
+                        topic: 'Tọa độ Oxy',
+                        question: `Trong mặt phẳng $Oxy$, cho $\\vec{a} = ${expr}$. Tọa độ của $\\vec{a}$ là:`,
+                        correctOption: `$(${x}; ${y})$`,
+                        wrongOptions: [`$(${-x}; ${y})$`, `$(${x}; ${-y})$`, `$(${-x}; ${-y})$`],
+                        explanation: `$\\vec{a} = x\\vec{i} + y\\vec{j} \\Leftrightarrow \\vec{a} = (${x}; ${y})$.`
+                    });
+                },
+                () => {
+                    const ax = randInt(-3, 4), ay = randInt(-3, 4), bx = ax + pick([-4, -2, 2, 3, 5]), by = ay + pick([-5, -3, 1, 4]);
+                    const dx = bx - ax, dy = by - ay;
+                    return buildShuffledMC({
+                        topic: 'Tọa độ Oxy',
+                        question: `Trong $Oxy$, cho $A(${ax}; ${ay})$ và $B(${bx}; ${by})$. Tọa độ vectơ $\\overrightarrow{AB}$ là:`,
+                        correctOption: `$(${dx}; ${dy})$`,
+                        wrongOptions: [`$(${-dx}; ${-dy})$`, `$(${ax + bx}; ${ay + by})$`, `$(${dx}; ${-dy})$`],
+                        explanation: `$\\overrightarrow{AB} = (x_B - x_A; y_B - y_A) = (${dx}; ${dy})$.`
+                    });
+                },
+                () => {
+                    const u = [randInt(-3, 4), randInt(-3, 4)], v = [randInt(-3, 4), randInt(-3, 4)];
+                    const isAdd = Math.random() < 0.5;
+                    const rx = isAdd ? u[0] + v[0] : u[0] - v[0];
+                    const ry = isAdd ? u[1] + v[1] : u[1] - v[1];
+                    return buildShuffledMC({
+                        topic: 'Tọa độ Oxy',
+                        question: `Trong $Oxy$, cho $\\vec{u} = (${u[0]}; ${u[1]})$ và $\\vec{v} = (${v[0]}; ${v[1]})$. Tọa độ của $\\vec{u} ${isAdd ? '+' : '-'} \\vec{v}$ là:`,
+                        correctOption: `$(${rx}; ${ry})$`,
+                        wrongOptions: [`$(${rx + 1}; ${ry - 1})$`, `$(${isAdd ? u[0] - v[0] : u[0] + v[0]}; ${ry + 2})$`, `$(${ry}; ${rx === ry ? rx + 2 : rx})$`],
+                        explanation: `Cộng (trừ) tương ứng hoành độ và tung độ: $(${rx}; ${ry})$.`
+                    });
+                }
+            ])());
 
-            // 7. Vectơ hình vuông
-            {
-                const v = pick([
-                    {
-                        q: 'Cho hình vuông $ABCD$, khẳng định nào sau đây đúng?',
-                        ok: '$|\\overrightarrow{AD}| = |\\overrightarrow{CB}|$',
-                        w: ['$\\overrightarrow{AB} = \\overrightarrow{BC}$', '$\\overrightarrow{AB} = \\overrightarrow{CD}$', '$\\overrightarrow{AC} = \\overrightarrow{BD}$'],
-                        ex: 'Các cạnh hình vuông bằng nhau nên $|\\overrightarrow{AD}| = AD = CB = |\\overrightarrow{CB}|$.'
-                    },
-                    {
-                        q: 'Cho hình vuông $ABCD$, cặp vectơ nào sau đây cùng hướng?',
-                        ok: '$\\overrightarrow{AB}$ và $\\overrightarrow{DC}$',
-                        w: ['$\\overrightarrow{AB}$ và $\\overrightarrow{BC}$', '$\\overrightarrow{AB}$ và $\\overrightarrow{CD}$', '$\\overrightarrow{AB}$ và $\\overrightarrow{BA}$'],
-                        ex: 'Trong hình vuông $ABCD$, $AB \\parallel DC$ và cùng chiều nên $\\overrightarrow{AB}, \\overrightarrow{DC}$ cùng hướng.'
-                    }
-                ]);
-                p1.push(buildShuffledMC({ topic: 'Vectơ', question: v.q, correctOption: v.ok, wrongOptions: v.w, explanation: v.ex }));
-            }
+            // Câu 7: Vectơ trong hình học phẳng (4 kiểu hỏi)
+            p1.push(pickFresh('bv_p1_7', [
+                () => buildShuffledMC({
+                    topic: 'Vectơ',
+                    question: 'Cho hình vuông $ABCD$, khẳng định nào sau đây đúng?',
+                    correctOption: '$|\\overrightarrow{AD}| = |\\overrightarrow{CB}|$',
+                    wrongOptions: ['$\\overrightarrow{AB} = \\overrightarrow{BC}$', '$\\overrightarrow{AB} = \\overrightarrow{CD}$', '$\\overrightarrow{AC} = \\overrightarrow{BD}$'],
+                    explanation: 'Các cạnh hình vuông bằng nhau nên $|\\overrightarrow{AD}| = AD = CB = |\\overrightarrow{CB}|$.'
+                }),
+                () => buildShuffledMC({
+                    topic: 'Vectơ',
+                    question: 'Cho hình vuông $ABCD$, cặp vectơ nào sau đây cùng hướng?',
+                    correctOption: '$\\overrightarrow{AB}$ và $\\overrightarrow{DC}$',
+                    wrongOptions: ['$\\overrightarrow{AB}$ và $\\overrightarrow{BC}$', '$\\overrightarrow{AB}$ và $\\overrightarrow{CD}$', '$\\overrightarrow{AB}$ và $\\overrightarrow{BA}$'],
+                    explanation: 'Trong hình vuông $ABCD$, $AB \\parallel DC$ và cùng chiều nên $\\overrightarrow{AB}, \\overrightarrow{DC}$ cùng hướng.'
+                }),
+                () => buildShuffledMC({
+                    topic: 'Vectơ',
+                    question: 'Cho hình bình hành $ABCD$ tâm $O$. Cặp vectơ nào sau đây là hai vectơ <b>đối nhau</b>?',
+                    correctOption: '$\\overrightarrow{OA}$ và $\\overrightarrow{OC}$',
+                    wrongOptions: ['$\\overrightarrow{AB}$ và $\\overrightarrow{DC}$', '$\\overrightarrow{OA}$ và $\\overrightarrow{OB}$', '$\\overrightarrow{AD}$ và $\\overrightarrow{BC}$'],
+                    explanation: 'Vì $O$ là trung điểm $AC$ nên $\\overrightarrow{OA}$ và $\\overrightarrow{OC}$ cùng độ dài, ngược hướng (đối nhau).'
+                }),
+                () => buildShuffledMC({
+                    topic: 'Vectơ',
+                    question: 'Cho hình chữ nhật $ABCD$. Vectơ nào sau đây bằng $\\overrightarrow{BC}$?',
+                    correctOption: '$\\overrightarrow{AD}$',
+                    wrongOptions: ['$\\overrightarrow{DA}$', '$\\overrightarrow{CB}$', '$\\overrightarrow{AB}$'],
+                    explanation: 'Trong hình chữ nhật $ABCD$, $AD \\parallel BC$, $AD = BC$ và cùng hướng nên $\\overrightarrow{AD} = \\overrightarrow{BC}$.'
+                })
+            ])());
 
-            // 8. Cộng vectơ
-            {
-                const v = pick([
-                    {
-                        q: 'Cho hình bình hành $ABCD$. Vectơ $\\overrightarrow{AB} + \\overrightarrow{AD}$ bằng:',
-                        ok: '$\\overrightarrow{AC}$', w: ['$\\overrightarrow{CA}$', '$\\overrightarrow{BD}$', '$\\overrightarrow{DB}$'],
-                        ex: 'Theo quy tắc hình bình hành: $\\overrightarrow{AB} + \\overrightarrow{AD} = \\overrightarrow{AC}$.'
-                    },
-                    {
-                        q: 'Với ba điểm bất kì $A, B, C$, đẳng thức nào đúng?',
-                        ok: '$\\overrightarrow{AC} = \\overrightarrow{AB} + \\overrightarrow{BC}$',
-                        w: ['$\\overrightarrow{AC} = \\overrightarrow{AB} - \\overrightarrow{BC}$', '$\\overrightarrow{AC} = \\overrightarrow{BA} + \\overrightarrow{BC}$', '$\\overrightarrow{AC} = \\overrightarrow{AB} + \\overrightarrow{CB}$'],
-                        ex: 'Theo quy tắc ba điểm: $\\overrightarrow{AB} + \\overrightarrow{BC} = \\overrightarrow{AC}$.'
-                    }
-                ]);
-                p1.push(buildShuffledMC({ topic: 'Vectơ', question: v.q, correctOption: v.ok, wrongOptions: v.w, explanation: v.ex }));
-            }
+            // Câu 8: Quy tắc cộng, trừ, trung điểm, trọng tâm (4 kiểu hỏi)
+            p1.push(pickFresh('bv_p1_8', [
+                () => buildShuffledMC({
+                    topic: 'Vectơ',
+                    question: 'Cho hình bình hành $ABCD$. Vectơ $\\overrightarrow{AB} + \\overrightarrow{AD}$ bằng:',
+                    correctOption: '$\\overrightarrow{AC}$',
+                    wrongOptions: ['$\\overrightarrow{CA}$', '$\\overrightarrow{BD}$', '$\\overrightarrow{DB}$'],
+                    explanation: 'Theo quy tắc hình bình hành: $\\overrightarrow{AB} + \\overrightarrow{AD} = \\overrightarrow{AC}$.'
+                }),
+                () => buildShuffledMC({
+                    topic: 'Vectơ',
+                    question: 'Với ba điểm bất kì $A, B, C$, đẳng thức nào sau đây đúng?',
+                    correctOption: '$\\overrightarrow{AC} = \\overrightarrow{AB} + \\overrightarrow{BC}$',
+                    wrongOptions: ['$\\overrightarrow{AC} = \\overrightarrow{AB} - \\overrightarrow{BC}$', '$\\overrightarrow{AC} = \\overrightarrow{BA} + \\overrightarrow{BC}$', '$\\overrightarrow{AC} = \\overrightarrow{AB} + \\overrightarrow{CB}$'],
+                    explanation: 'Theo quy tắc ba điểm: $\\overrightarrow{AB} + \\overrightarrow{BC} = \\overrightarrow{AC}$.'
+                }),
+                () => buildShuffledMC({
+                    topic: 'Vectơ',
+                    question: 'Với ba điểm bất kì $M, N, P$, hiệu $\\overrightarrow{MN} - \\overrightarrow{MP}$ bằng:',
+                    correctOption: '$\\overrightarrow{PN}$',
+                    wrongOptions: ['$\\overrightarrow{NP}$', '$\\overrightarrow{MP}$', '$\\overrightarrow{MN}$'],
+                    explanation: 'Theo quy tắc hiệu: $\\overrightarrow{MN} - \\overrightarrow{MP} = \\overrightarrow{PN}$.'
+                }),
+                () => buildShuffledMC({
+                    topic: 'Vectơ',
+                    question: 'Cho $I$ là trung điểm đoạn thẳng $AB$ và $M$ là điểm tùy ý. Khẳng định nào đúng?',
+                    correctOption: '$\\overrightarrow{MA} + \\overrightarrow{MB} = 2\\overrightarrow{MI}$',
+                    wrongOptions: ['$\\overrightarrow{MA} + \\overrightarrow{MB} = \\overrightarrow{MI}$', '$\\overrightarrow{IA} + \\overrightarrow{IB} = \\overrightarrow{AB}$', '$\\overrightarrow{MA} - \\overrightarrow{MB} = 2\\overrightarrow{MI}$'],
+                    explanation: 'Tính chất trung điểm $I$ của $AB$: $\\overrightarrow{MA} + \\overrightarrow{MB} = 2\\overrightarrow{MI}$.'
+                })
+            ])());
 
-            // 9. SVG điểm P
-            p1.push(generateVectorRatioMC());
+            // Câu 9: SVG tỉ số vectơ trên đường thẳng
+            p1.push(generateVectorRatioMC('bv_p1_9'));
 
-            // 10. k*a / Tích vô hướng
-            {
-                const v = pick([
-                    {
-                        q: 'Cho $\\vec{a} \\ne \\vec{0}$ và số thực $k < 0$. Khẳng định nào đúng?',
-                        ok: 'Vectơ $k\\vec{a}$ cùng phương, ngược hướng với $\\vec{a}$.',
-                        w: ['Vectơ $k\\vec{a}$ cùng hướng với $\\vec{a}$.', 'Vectơ $k\\vec{a}$ vuông góc với $\\vec{a}$.', 'Độ dài $|k\\vec{a}| = k|\\vec{a}|$.'],
-                        ex: 'Vì $k < 0$ nên $k\\vec{a}$ cùng phương và ngược hướng với $\\vec{a}$.'
-                    },
-                    {
-                        q: 'Cho hai vectơ khác vectơ-không $\\vec{u}, \\vec{v}$. Khẳng định nào đúng?',
-                        ok: '$\\vec{u}\\cdot\\vec{v} = 0 \\Leftrightarrow \\vec{u} \\perp \\vec{v}$',
-                        w: ['Tích vô hướng là một vectơ.', '$\\vec{u}\\cdot\\vec{v} = |\\vec{u}|\\cdot|\\vec{v}|$', '$\\vec{u}\\cdot\\vec{v} = |\\vec{u}|\\cdot|\\vec{v}|\\cdot\\sin(\\vec{u},\\vec{v})$'],
-                        ex: '$\\vec{u}\\cdot\\vec{v} = |\\vec{u}|\\cdot|\\vec{v}|\\cdot\\cos(\\vec{u},\\vec{v})$, do đó bằng $0$ khi và chỉ khi $\\vec{u} \\perp \\vec{v}$.'
-                    }
-                ]);
-                p1.push(buildShuffledMC({ topic: 'Vectơ', question: v.q, correctOption: v.ok, wrongOptions: v.w, explanation: v.ex }));
-            }
+            // Câu 10: Tích vectơ với số thực & Tích vô hướng (3 kiểu hỏi)
+            p1.push(pickFresh('bv_p1_10', [
+                () => {
+                    const neg = Math.random() < 0.5;
+                    return buildShuffledMC({
+                        topic: 'Vectơ',
+                        question: `Cho $\\vec{a} \\ne \\vec{0}$ và số thực $${neg ? 'k < 0' : 'k > 0'}$. Khẳng định nào đúng?`,
+                        correctOption: `Vectơ $k\\vec{a}$ cùng phương, ${neg ? 'ngược hướng' : 'cùng hướng'} với $\\vec{a}$.`,
+                        wrongOptions: [
+                            `Vectơ $k\\vec{a}$ ${neg ? 'cùng hướng' : 'ngược hướng'} với $\\vec{a}$.`,
+                            'Vectơ $k\\vec{a}$ vuông góc với $\\vec{a}$.',
+                            'Vectơ $k\\vec{a}$ luôn có độ dài bằng $|\\vec{a}|$.'
+                        ],
+                        explanation: `Vì $${neg ? 'k < 0' : 'k > 0'}$ nên $k\\vec{a}$ cùng phương và ${neg ? 'ngược hướng' : 'cùng hướng'} với $\\vec{a}$.`
+                    });
+                },
+                () => buildShuffledMC({
+                    topic: 'Vectơ',
+                    question: 'Cho hai vectơ khác vectơ-không $\\vec{u}, \\vec{v}$. Khẳng định nào sau đây đúng?',
+                    correctOption: '$\\vec{u}\\cdot\\vec{v} = 0 \\Leftrightarrow \\vec{u} \\perp \\vec{v}$',
+                    wrongOptions: ['Tích vô hướng là một vectơ.', '$\\vec{u}\\cdot\\vec{v} = |\\vec{u}|\\cdot|\\vec{v}|$', '$\\vec{u}\\cdot\\vec{v} = |\\vec{u}|\\cdot|\\vec{v}|\\cdot\\sin(\\vec{u},\\vec{v})$'],
+                    explanation: '$\\vec{u}\\cdot\\vec{v} = |\\vec{u}|\\cdot|\\vec{v}|\\cdot\\cos(\\vec{u},\\vec{v}) = 0 \\Leftrightarrow \\vec{u} \\perp \\vec{v}$.'
+                }),
+                () => {
+                    const a = pick([2, 3, 4]), b = pick([4, 6]), ang = pick([60, 120]);
+                    const ans = ang === 60 ? (a * b) / 2 : -(a * b) / 2;
+                    return buildShuffledMC({
+                        topic: 'Vectơ',
+                        question: `Cho $|\\vec{u}| = ${a}, |\\vec{v}| = ${b}$ và $(\\vec{u}, \\vec{v}) = ${ang}^\\circ$. Tích vô hướng $\\vec{u}\\cdot\\vec{v}$ bằng:`,
+                        correctOption: `$${ans}$`,
+                        wrongOptions: [`$${-ans}$`, `$${a * b}$`, `$${ans * 2}$`],
+                        explanation: `$\\vec{u}\\cdot\\vec{v} = ${a}\\cdot ${b}\\cdot\\cos ${ang}^\\circ = ${ans}$.`
+                    });
+                }
+            ])());
 
-            // 11. Trung điểm / Trọng tâm
-            {
-                if (Math.random() < 0.5) {
+            // Câu 11: Trung điểm, Trọng tâm, Độ dài, Tích vô hướng Oxy (3 kiểu hỏi)
+            p1.push(pickFresh('bv_p1_11', [
+                () => {
                     const ix = randInt(-3, 5), iy = randInt(-3, 5), dx = pick([1, 2, 3, 4]), dy = pick([2, 3, 4]);
                     const ax = ix - dx, ay = iy - dy, bx = ix + dx, by = iy + dy;
-                    p1.push(buildShuffledMC({
+                    return buildShuffledMC({
                         topic: 'Tọa độ Oxy',
-                        question: `Cho $A(${ax}; ${ay})$ và $B(${bx}; ${by})$. Tọa độ trung điểm $I$ của $AB$ là:`,
+                        question: `Cho $A(${ax}; ${ay})$ và $B(${bx}; ${by})$. Tọa độ trung điểm $I$ của đoạn thẳng $AB$ là:`,
                         correctOption: `$(${ix}; ${iy})$`,
                         wrongOptions: [`$(${ax + bx}; ${ay + by})$`, `$(${bx - ax}; ${by - ay})$`, `$(${ix + 1}; ${iy - 1})$`],
                         explanation: `$I\\left(\\dfrac{${ax}+${bx}}{2}; \\dfrac{${ay}+${by}}{2}\\right) = (${ix}; ${iy})$.`
-                    }));
-                } else {
+                    });
+                },
+                () => {
                     const gx = randInt(-2, 4), gy = randInt(-2, 4);
                     const ax = gx - 2, bx = gx + 1, cx = gx + 1, ay = gy + 3, by = gy - 4, cy = gy + 1;
-                    p1.push(buildShuffledMC({
+                    return buildShuffledMC({
                         topic: 'Tọa độ Oxy',
                         question: `Cho $A(${ax}; ${ay}), B(${bx}; ${by}), C(${cx}; ${cy})$. Tọa độ trọng tâm $G$ của $\\triangle ABC$ là:`,
                         correctOption: `$(${gx}; ${gy})$`,
                         wrongOptions: [`$(${gx}; ${gy === 0 ? 2 : -gy})$`, `$(${3 * gx}; ${3 * gy})$`, `$(${gx - 1}; ${gy + 1})$`],
                         explanation: `$G\\left(\\dfrac{${ax}+${bx}+${cx}}{3}; \\dfrac{${ay}+${by}+${cy}}{3}\\right) = (${gx}; ${gy})$.`
-                    }));
+                    });
+                },
+                () => {
+                    const a = [pick([-3, -2, 1, 2, 4]), pick([-4, -1, 2, 3])], b = [pick([-2, 1, 3, 5]), pick([-3, 2, 4])];
+                    const dot = a[0] * b[0] + a[1] * b[1];
+                    return buildShuffledMC({
+                        topic: 'Tọa độ Oxy',
+                        question: `Trong $Oxy$, cho $\\vec{a} = (${a[0]}; ${a[1]})$ và $\\vec{b} = (${b[0]}; ${b[1]})$. Tích vô hướng $\\vec{a}\\cdot\\vec{b}$ bằng:`,
+                        correctOption: `$${dot}$`,
+                        wrongOptions: [`$${dot + 2}$`, `$${a[0] * b[1] + a[1] * b[0] === dot ? dot - 3 : a[0] * b[1] + a[1] * b[0]}$`, `$${dot - 2}$`],
+                        explanation: `$\\vec{a}\\cdot\\vec{b} = (${a[0]})\\cdot(${b[0]}) + (${a[1]})\\cdot(${b[1]}) = ${dot}$.`
+                    });
                 }
-            }
+            ])());
 
-            // 12. Số trung bình
-            {
-                const mean = randInt(10, 28);
-                const arr = shuffle([-4, -2, 0, 1, 5]).map(o => mean + o);
-                const sum = arr.reduce((a, b) => a + b, 0);
-                const tbl = `<div class="overflow-x-auto my-2"><table class="border-collapse border border-slate-300 text-center text-sm"><tr>${arr.map(v => `<td class="border border-slate-300 px-3.5 py-1 font-semibold bg-slate-50">${v}</td>`).join('')}</tr></table></div>`;
-                p1.push(buildShuffledMC({
-                    topic: 'Thống kê',
-                    question: `Cho bảng số liệu sau:${tbl}Số trung bình của mẫu số liệu là:`,
-                    correctOption: `$${mean}$`,
-                    wrongOptions: [`$${mean - 1}$`, `$${mean + 1}$`, `$${sum}$`],
-                    explanation: `$\\overline{x} = \\dfrac{${arr.join('+')}}{5} = \\dfrac{${sum}}{5} = ${mean}$.`
-                }));
-            }
+            // Câu 12: Thống kê cơ bản (3 kiểu hỏi: Trung bình, Trung vị, Khoảng biến thiên)
+            p1.push(pickFresh('bv_p1_12', [
+                () => {
+                    const ctx = pick(['Số điểm 5 vận động viên bóng rổ ghi được', 'Số sách bán được trong 5 ngày', 'Nhiệt độ buổi sáng của 5 ngày (°C)']);
+                    const mean = randInt(10, 28);
+                    const arr = shuffle([-4, -2, 0, 1, 5]).map(o => mean + o);
+                    const sum = arr.reduce((a, b) => a + b, 0);
+                    const tbl = `<div class="overflow-x-auto my-2"><table class="border-collapse border border-slate-300 text-center text-sm"><tr>${arr.map(v => `<td class="border border-slate-300 px-3.5 py-1 font-semibold bg-slate-50">${v}</td>`).join('')}</tr></table></div>`;
+                    return buildShuffledMC({
+                        topic: 'Thống kê',
+                        question: `${ctx} được cho bởi bảng sau:${tbl}Số trung bình của mẫu số liệu là:`,
+                        correctOption: `$${mean}$`,
+                        wrongOptions: [`$${mean - 1}$`, `$${mean + 1}$`, `$${sum}$`],
+                        explanation: `$\\overline{x} = \\dfrac{${arr.join('+')}}{5} = \\dfrac{${sum}}{5} = ${mean}$.`
+                    });
+                },
+                () => {
+                    const base = randInt(12, 26);
+                    const arr = shuffle([base - 5, base - 2, base, base + 3, base + 7]);
+                    const sorted = [...arr].sort((a, b) => a - b);
+                    const tbl = `<div class="overflow-x-auto my-2"><table class="border-collapse border border-slate-300 text-center text-sm"><tr>${arr.map(v => `<td class="border border-slate-300 px-3.5 py-1 font-semibold bg-slate-50">${v}</td>`).join('')}</tr></table></div>`;
+                    return buildShuffledMC({
+                        topic: 'Thống kê',
+                        question: `Cho mẫu số liệu về số sản phẩm làm được của 5 công nhân:${tbl}Số trung vị của mẫu số liệu là:`,
+                        correctOption: `$${base}$`,
+                        wrongOptions: [`$${base - 2}$`, `$${base + 3}$`, `$${base + 1}$`],
+                        explanation: `Sắp xếp tăng dần: $${sorted.join('; ')}$. Phần tử chính giữa là $M_e = ${base}$.`
+                    });
+                },
+                () => {
+                    const low = randInt(8, 18), range = randInt(9, 17);
+                    const arr = shuffle([low, low + 2, low + 5, low + range - 3, low + range]);
+                    const tbl = `<div class="overflow-x-auto my-2"><table class="border-collapse border border-slate-300 text-center text-sm"><tr>${arr.map(v => `<td class="border border-slate-300 px-3.5 py-1 font-semibold bg-slate-50">${v}</td>`).join('')}</tr></table></div>`;
+                    return buildShuffledMC({
+                        topic: 'Thống kê',
+                        question: `Cho bảng nhiệt độ đo được trong 5 ngày:${tbl}Khoảng biến thiên $R$ của mẫu số liệu trên là:`,
+                        correctOption: `$${range}$`,
+                        wrongOptions: [`$${range - 2}$`, `$${range + 2}$`, `$${low + range}$`],
+                        explanation: `$R = x_{\\max} - x_{\\min} = ${low + range} - ${low} = ${range}$.`
+                    });
+                }
+            ])());
 
-            // Phần II: 4 câu Đúng/Sai
+            // Phần II: 4 câu Đúng/Sai (sinh hệ số & kịch bản mới mỗi đề)
             const p2 = [];
 
-            // ĐS 1
+            // ĐS 1: BPT & Hệ BPT
             {
-                const a = pick([1, 2, 3, 5]), b = pick([-4, -3, -2, 2]), c = pick([4, 5, 6, 10]);
-                const pA = [pick([-4, -2, 2, 4]), pick([0, 1, -1])];
+                const a = pick([1, 2, 3, 4, 5]), b = pick([-4, -3, -2, 2, 3]), c = pick([4, 5, 6, 8, 10]);
+                const pA = [pick([-4, -2, 1, 2, 4]), pick([-2, 0, 1, 2])];
                 const isPA = a * pA[0] + b * pA[1] + c > 0;
                 const askNotO = Math.random() < 0.5;
-                const pC = pick([[3, 1], [2, 3], [4, 0], [1, 2]]);
-                const isPC = (2 * pC[0] + pC[1] >= 6) && (pC[0] - 2 * pC[1] <= 3);
+                const h1a = pick([2, 3]), h1c = pick([6, 8, 9]), h2c = pick([3, 4, 5]);
+                const pC = pick([[3, 1], [2, 3], [4, 0], [1, 2], [3, 2]]);
+                const isPC = (h1a * pC[0] + pC[1] >= h1c) && (pC[0] - 2 * pC[1] <= h2c);
 
                 p2.push({
                     topic: 'Bất phương trình & Hệ BPT',
-                    stem: `Cho bất phương trình $${fmtLinearExpr(a, b, c)} > 0$ và hệ $\\begin{cases} 2x + y \\ge 6 \\\\ x - 2y \\le 3 \\end{cases}$.`,
+                    stem: `Cho bất phương trình $${fmtLinearExpr(a, b, c)} > 0$ và hệ $\\begin{cases} ${h1a}x + y \\ge ${h1c} \\\\ x - 2y \\le ${h2c} \\end{cases}$.`,
                     statements: [
                         { key: 'a', text: `$(${pA[0]}; ${pA[1]})$ là nghiệm của bất phương trình.`, answer: isPA, explain: `Thay vào được $${a * pA[0] + b * pA[1] + c}$ ${isPA ? '$> 0$' : '$\\le 0$'}.` },
-                        { key: 'b', text: `Miền nghiệm của bất phương trình (không kể bờ) ${askNotO ? 'không chứa' : 'chứa'} $O(0;0)$.`, answer: !askNotO, explain: `Thay $O(0;0)$ được $${c} > 0$ (đúng) nên miền nghiệm chứa $O(0;0)$.` },
-                        { key: 'c', text: `$(${pC[0]}; ${pC[1]})$ là nghiệm của hệ bất phương trình.`, answer: isPC, explain: `Thay vào hệ: $${2 * pC[0] + pC[1]} \\ge 6$ và $${pC[0] - 2 * pC[1]} \\le 3$.` },
-                        { key: 'd', text: 'Điểm $O(0;0)$ không thuộc miền nghiệm của hệ.', answer: true, explain: 'Thay $O(0;0)$ vào $2x+y \\ge 6$ được $0 \\ge 6$ (sai).' }
+                        { key: 'b', text: `Miền nghiệm của bất phương trình (không kể bờ) ${askNotO ? 'không chứa' : 'chứa'} điểm $O(0;0)$.`, answer: !askNotO, explain: `Thay $O(0;0)$ được $${c} > 0$ (đúng) nên miền nghiệm chứa $O(0;0)$.` },
+                        { key: 'c', text: `$(${pC[0]}; ${pC[1]})$ là nghiệm của hệ bất phương trình.`, answer: isPC, explain: `Thay vào hệ được $${h1a * pC[0] + pC[1]} \\ge ${h1c}$ và $${pC[0] - 2 * pC[1]} \\le ${h2c}$.` },
+                        { key: 'd', text: 'Điểm $O(0;0)$ không thuộc miền nghiệm của hệ.', answer: true, explain: `Thay $O(0;0)$ vào $${h1a}x+y \\ge ${h1c}$ được $0 \\ge ${h1c}$ (sai).` }
                     ],
                     userAnswers: [null, null, null, null], locked: false, earnedScore: 0
                 });
             }
 
-            // ĐS 2
+            // ĐS 2: Hệ thức lượng tam giác (5 bộ tam giác + đa dạng phát biểu d)
             {
-                const cfg = pick([
+                const cfg = pickFresh('bv_p2_2', [
                     { c: 6, b: 10, A: 120, aStr: '14', aW: '12', sStr: '15\\sqrt{3}', rStr: '\\dfrac{14\\sqrt{3}}{3}', rW: '7\\sqrt{3}', cos: '-\\frac{1}{2}' },
                     { c: 5, b: 10, A: 60, aStr: '5\\sqrt{3}', aW: '5\\sqrt{5}', sStr: '\\dfrac{25\\sqrt{3}}{2}', rStr: '5', rW: '5\\sqrt{3}', cos: '\\frac{1}{2}' },
-                    { c: 5, b: 8, A: 60, aStr: '7', aW: '9', sStr: '10\\sqrt{3}', rStr: '\\dfrac{7\\sqrt{3}}{3}', rW: '7', cos: '\\frac{1}{2}' }
+                    { c: 5, b: 8, A: 60, aStr: '7', aW: '9', sStr: '10\\sqrt{3}', rStr: '\\dfrac{7\\sqrt{3}}{3}', rW: '7', cos: '\\frac{1}{2}' },
+                    { c: 3, b: 5, A: 120, aStr: '7', aW: '8', sStr: '\\dfrac{15\\sqrt{3}}{4}', rStr: '\\dfrac{7\\sqrt{3}}{3}', rW: '\\dfrac{7}{2}', cos: '-\\frac{1}{2}' },
+                    { c: 7, b: 8, A: 120, aStr: '13', aW: '11', sStr: '14\\sqrt{3}', rStr: '\\dfrac{13\\sqrt{3}}{3}', rW: '13', cos: '-\\frac{1}{2}' }
                 ]);
-                const okA = Math.random() < 0.6, okC = Math.random() < 0.5;
+                const okA = Math.random() < 0.55, okC = Math.random() < 0.5;
+                const dStmt = pick([
+                    { text: 'Công thức diện tích là $S = \\dfrac{1}{2}bc\\cos A$.', answer: false, explain: 'Công thức đúng là $S = \\dfrac{1}{2}bc\\sin A$.' },
+                    { text: `Tam giác $ABC$ là tam giác ${cfg.A > 90 ? 'tù' : 'nhọn'}.`, answer: cfg.A > 90, explain: cfg.A > 90 ? `Vì $\\widehat{A} = ${cfg.A}^\\circ > 90^\\circ$ nên là tam giác tù.` : `Cần kiểm tra góc lớn nhất; với bộ cạnh này, tam giác có góc ${cfg.c === 5 && cfg.b === 10 ? 'vuông tại $C$ ($5^2 + (5\\sqrt{3})^2 = 10^2$)' : 'nhọn'}.` }
+                ]);
+                // Đảm bảo mệnh đề d luôn chính xác 100%
+                const safeD = (cfg.c === 5 && cfg.b === 10)
+                    ? { text: 'Tam giác $ABC$ vuông tại $C$.', answer: true, explain: 'Vì $AB^2 + BC^2 = 25 + 75 = 100 = AC^2$ nên vuông tại $C$.' }
+                    : dStmt;
+
                 p2.push({
                     topic: 'Hệ thức lượng tam giác',
                     stem: `Cho tam giác $ABC$ có $AB = ${cfg.c}, AC = ${cfg.b}, \\widehat{A} = ${cfg.A}^\\circ$.`,
@@ -1058,100 +1385,166 @@
                         { key: 'a', text: `Cạnh $BC = ${okA ? cfg.aStr : cfg.aW}$.`, answer: okA, explain: `$a^2 = ${cfg.b}^2+${cfg.c}^2-2\\cdot ${cfg.b}\\cdot ${cfg.c}\\cdot\\left(${cfg.cos}\\right) \\Rightarrow a = ${cfg.aStr}$.` },
                         { key: 'b', text: `Diện tích tam giác $ABC$ bằng $${cfg.sStr}$.`, answer: true, explain: `$S = \\dfrac{1}{2}bc\\sin A = ${cfg.sStr}$.` },
                         { key: 'c', text: `Bán kính ngoại tiếp $R = ${okC ? cfg.rStr : cfg.rW}$.`, answer: okC, explain: `$R = \\dfrac{a}{2\\sin A} = ${cfg.rStr}$.` },
-                        { key: 'd', text: 'Công thức diện tích là $S = \\dfrac{1}{2}bc\\cos A$.', answer: false, explain: 'Đúng phải là $S = \\dfrac{1}{2}bc\\sin A$.' }
+                        { key: 'd', ...safeD }
                     ],
                     userAnswers: [null, null, null, null], locked: false, earnedScore: 0
                 });
             }
 
-            // ĐS 3
+            // ĐS 3: Ứng dụng tọa độ Oxy thực tế (tịnh tiến ngẫu nhiên các bộ Pitago)
             {
-                const cfg = pick([
-                    { obj: 'ô tô', ax: -8, ay: -6, bx: 16, by: 4, dx: 24, dy: 10, dist: 26, mx: 4, my: -1, v: 39, tMin: 20, tW: 15 },
-                    { obj: 'tàu cá', ax: 1, ay: -2, bx: 7, by: 6, dx: 6, dy: 8, dist: 10, mx: 4, my: 2, v: 20, tMin: 15, tW: 10 },
-                    { obj: 'ca nô', ax: -4, ay: -5, bx: 8, by: 11, dx: 12, dy: 16, dist: 20, mx: 2, my: 3, v: 30, tMin: 20, tW: 15 }
+                const cfg = pickFresh('bv_p2_3', [
+                    { obj: 'ô tô', dx: 24, dy: 10, dist: 26, v: 39, tMin: 20, tW: 15 },
+                    { obj: 'tàu cá', dx: 6, dy: 8, dist: 10, v: 20, tMin: 15, tW: 10 },
+                    { obj: 'ca nô', dx: 12, dy: 16, dist: 20, v: 30, tMin: 20, tW: 25 },
+                    { obj: 'xe máy', dx: 16, dy: 12, dist: 20, v: 40, tMin: 15, tW: 20 },
+                    { obj: 'tàu thủy', dx: 10, dy: 24, dist: 26, v: 26, tMin: 30, tW: 20 }
                 ]);
+                const ax = randInt(-6, 4), ay = randInt(-6, 4);
+                const bx = ax + cfg.dx, by = ay + cfg.dy;
+                const mx = ax + cfg.dx / 2, my = ay + cfg.dy / 2;
                 const okC = Math.random() < 0.5, okD = Math.random() < 0.5;
                 p2.push({
                     topic: 'Tọa độ Oxy',
-                    stem: `Hai ${cfg.obj} xuất phát từ $A(${cfg.ax}; ${cfg.ay})$ và $B(${cfg.bx}; ${cfg.by})$ để gặp nhau tại trung điểm $M$ của $AB$ (đơn vị: km).`,
+                    stem: `Hai ${cfg.obj} xuất phát từ $A(${ax}; ${ay})$ và $B(${bx}; ${by})$ để gặp nhau tại trung điểm $M$ của $AB$ (đơn vị: km).`,
                     statements: [
-                        { key: 'a', text: `$\\overrightarrow{AB} = (${cfg.dx}; ${cfg.dy})$.`, answer: true, explain: `$\\overrightarrow{AB} = (${cfg.bx}-(${cfg.ax}); ${cfg.by}-(${cfg.ay})) = (${cfg.dx}; ${cfg.dy})$.` },
+                        { key: 'a', text: `$\\overrightarrow{AB} = (${cfg.dx}; ${cfg.dy})$.`, answer: true, explain: `$\\overrightarrow{AB} = (${bx}-(${ax}); ${by}-(${ay})) = (${cfg.dx}; ${cfg.dy})$.` },
                         { key: 'b', text: `Khoảng cách ban đầu $AB = ${cfg.dist}$ km.`, answer: true, explain: `$AB = \\sqrt{${cfg.dx}^2+${cfg.dy}^2} = ${cfg.dist}$ km.` },
-                        { key: 'c', text: `Điểm gặp nhau $M(${okC ? cfg.mx : cfg.mx + 2}; ${cfg.my})$.`, answer: okC, explain: `Trung điểm $M(${cfg.mx}; ${cfg.my})$.` },
-                        { key: 'd', text: `Chiếc thứ nhất đi với vận tốc $${cfg.v}$ km/h sẽ tới $M$ sau $${okD ? cfg.tMin : cfg.tW}$ phút.`, answer: okD, explain: `$AM = ${cfg.dist / 2}$ km $\\Rightarrow t = \\dfrac{${cfg.dist / 2}}{${cfg.v}}\\text{ giờ} = ${cfg.tMin}$ phút.` }
+                        { key: 'c', text: `Điểm gặp nhau $M(${okC ? mx : mx + 2}; ${my})$.`, answer: okC, explain: `Trung điểm $M(${mx}; ${my})$.` },
+                        { key: 'd', text: `Chiếc thứ nhất đi thẳng tới $M$ với vận tốc $${cfg.v}$ km/h mất $${okD ? cfg.tMin : cfg.tW}$ phút.`, answer: okD, explain: `$AM = ${cfg.dist / 2}$ km $\\Rightarrow t = \\dfrac{${cfg.dist / 2}}{${cfg.v}}\\text{ giờ} = ${cfg.tMin}$ phút.` }
                     ],
                     userAnswers: [null, null, null, null], locked: false, earnedScore: 0
                 });
             }
 
-            // ĐS 4
+            // ĐS 4: Thống kê (nhiều kịch bản & bộ dữ liệu khác nhau)
             {
-                const base = pick([100, 110, 120]);
-                const raw = [2, 1, 2, 3, 4, 6, 5, 4, 5, 4].map(o => base + o);
+                const ds = pickFresh('bv_p2_4', [
+                    { title: 'sản lượng chè (kg/sào) của 10 hộ gia đình', base: pick([100, 110, 120]), offs: [2, 1, 2, 3, 4, 6, 5, 4, 5, 4], meanAdd: 3.6, medAdd: 4, modeAdd: 4 },
+                    { title: 'số xe máy điện bán ra trong tháng của 9 cửa hàng', base: pick([90, 100, 110]), offs: [30, 0, -2, 10, 15, 10, 20, 10, 15], meanAdd: 12, medAdd: 10, modeAdd: 10 },
+                    { title: 'số ly trà sữa bán ra mỗi ngày trong 10 ngày', base: pick([50, 60, 70]), offs: [0, 2, 4, 4, 4, 6, 6, 8, 10, 16], meanAdd: 6, medAdd: 5, modeAdd: 4 }
+                ]);
+                const raw = shuffle(ds.offs.map(o => ds.base + o));
                 const sorted = [...raw].sort((a, b) => a - b);
                 const sum = raw.reduce((a, b) => a + b, 0);
-                const okC = Math.random() < 0.5, okD = Math.random() < 0.5;
+                const okA = Math.random() < 0.6, okC = Math.random() < 0.5, okD = Math.random() < 0.5;
+                const meanTrue = ds.base + ds.meanAdd;
+                const medTrue = ds.base + ds.medAdd;
+                const modeTrue = ds.base + ds.modeAdd;
                 const tbl = `<div class="overflow-x-auto my-2"><table class="border-collapse border border-slate-300 text-center text-xs sm:text-sm"><tr>${raw.map(v => `<td class="border border-slate-300 px-2.5 py-1 font-semibold bg-slate-50">${v}</td>`).join('')}</tr></table></div>`;
                 p2.push({
                     topic: 'Thống kê',
-                    stem: `Cho mẫu số liệu sản lượng (kg/sào) của 10 hộ gia đình:${tbl}`,
+                    stem: `Cho mẫu số liệu về ${ds.title}:${tbl}`,
                     statements: [
-                        { key: 'a', text: `Số trung bình là $${fmtNumVN(base + 3.6)}$.`, answer: true, explain: `$\\overline{x} = \\dfrac{${sum}}{10} = ${fmtNumVN(base + 3.6)}$.` },
+                        { key: 'a', text: `Số trung bình của mẫu số liệu là $${fmtNumVN(okA ? meanTrue : meanTrue - 2)}$.`, answer: okA, explain: `$\\overline{x} = \\dfrac{${sum}}{${raw.length}} = ${fmtNumVN(meanTrue)}$.` },
                         { key: 'b', text: `Dãy không giảm: $${sorted.join('; \\; ')}$.`, answer: true, explain: 'Sắp xếp đúng thứ tự từ bé đến lớn.' },
-                        { key: 'c', text: `Số trung vị là $${okC ? base + 4 : base + 3}$.`, answer: okC, explain: `$M_e = \\dfrac{${sorted[4]}+${sorted[5]}}{2} = ${base + 4}$.` },
-                        { key: 'd', text: `Mốt của mẫu số liệu là $${okD ? base + 4 : base + 6}$.`, answer: okD, explain: `Giá trị $${base + 4}$ xuất hiện nhiều nhất (3 lần).` }
+                        { key: 'c', text: `Số trung vị là $${fmtNumVN(okC ? medTrue : medTrue + 2)}$.`, answer: okC, explain: `Số trung vị $M_e = ${fmtNumVN(medTrue)}$.` },
+                        { key: 'd', text: `Mốt của mẫu số liệu là $${okD ? modeTrue : sorted[sorted.length - 1]}$.`, answer: okD, explain: `Giá trị $${modeTrue}$ xuất hiện nhiều nhất.` }
                     ],
                     userAnswers: [null, null, null, null], locked: false, earnedScore: 0
                 });
             }
 
-            // Phần III: 6 câu Trả lời ngắn
+            // Phần III: 6 câu Trả lời ngắn (đa dạng mạnh cả ngữ cảnh & số liệu)
             const p3 = [];
+            // TLN 1: Tối ưu Hệ BPT (5 kịch bản)
             {
-                const opt = pick([
-                    { q: 'Nhóm học sinh làm hai loại bánh. Bánh A cần 2 kg bột, 1 kg đường, bán 40 nghìn/chiếc. Bánh B cần 1 kg bột, 2 kg đường, bán 50 nghìn/chiếc. Có tối đa 12 kg bột và 12 kg đường. Tiền thu lớn nhất là bao nhiêu nghìn đồng?', ans: '360', ex: 'Hệ $2x+y\\le 12, x+2y\\le 12, x,y\\ge 0$. $F=40x+50y$ đạt max tại $(4;4)$ bằng $360$.' },
+                const k = pick([1, 2]);
+                const opt = pickFresh('bv_p3_1', [
+                    { q: `Nhóm học sinh làm hai loại bánh. Bánh A cần 2 kg bột, 1 kg đường, bán 40 nghìn/chiếc. Bánh B cần 1 kg bột, 2 kg đường, bán 50 nghìn/chiếc. Có tối đa ${12 * k} kg bột và ${12 * k} kg đường. Tiền thu lớn nhất là bao nhiêu nghìn đồng?`, ans: String(360 * k), ex: `Hệ $2x+y\\le ${12 * k}, x+2y\\le ${12 * k}, x,y\\ge 0$. $F=40x+50y$ đạt max tại $(${4 * k};${4 * k})$ bằng $${360 * k}$.` },
                     { q: 'CLB bán 2 thực đơn: TĐ1 giá 30 nghìn (2 nước chanh, 1 khoai), TĐ2 giá 50 nghìn (3 nước chanh, 2 khoai). Tối đa có 165 nước chanh và 100 khoai. Tiền thu lớn nhất là bao nhiêu nghìn đồng?', ans: '2650', ex: 'Hệ $2x+3y\\le 165, x+2y\\le 100, x,y\\ge 0$. $F=30x+50y$ đạt max tại $(30;35)$ bằng $2650$.' },
-                    { q: 'Sản phẩm X cần 2 giờ máy, 1 kg vật liệu, lãi 60 nghìn. Sản phẩm Y cần 1 giờ máy, 2 kg vật liệu, lãi 90 nghìn. Tối đa có 18 giờ máy và 18 kg vật liệu. Lãi lớn nhất là bao nhiêu nghìn đồng?', ans: '900', ex: 'Hệ $2x+y\\le 18, x+2y\\le 18, x,y\\ge 0$. $F=60x+90y$ đạt max tại $(6;6)$ bằng $900$.' }
+                    { q: 'Sản phẩm X cần 2 giờ máy, 1 kg vật liệu, lãi 60 nghìn. Sản phẩm Y cần 1 giờ máy, 2 kg vật liệu, lãi 90 nghìn. Tối đa có 18 giờ máy và 18 kg vật liệu. Lãi lớn nhất là bao nhiêu nghìn đồng?', ans: '900', ex: 'Hệ $2x+y\\le 18, x+2y\\le 18, x,y\\ge 0$. $F=60x+90y$ đạt max tại $(6;6)$ bằng $900$.' },
+                    { q: 'Bác nông dân trồng hai loại hoa trên tối đa 8 sào đất với tối đa 180 công. Hoa A cần 20 công/sào, lãi 30 triệu/sào; Hoa B cần 30 công/sào, lãi 40 triệu/sào. Tiền lãi lớn nhất là bao nhiêu triệu đồng?', ans: '260', ex: 'Hệ $x+y\\le 8, 2x+3y\\le 18, x,y\\ge 0$. $F=30x+40y$ đạt max tại $(6;2)$ bằng $260$.' },
+                    { q: 'Quán pha hai loại nước ép: loại A cần 1 quả cam, 2 quả dứa, bán 25 nghìn/ly; loại B cần 2 quả cam, 1 quả dứa, bán 35 nghìn/ly. Có tối đa 30 quả cam và 24 quả dứa. Doanh thu lớn nhất là bao nhiêu nghìn đồng?', ans: '510', ex: 'Hệ $x+2y\\le 30, 2x+y\\le 24$? Đặt $x$ là loại B, $y$ là loại A: $2x+y\\le 30, x+2y\\le 24$. $F=35x+25y$ đạt max tại $(12;6)$ bằng $510$.' }
                 ]);
+                // Chuẩn hóa lời giải cho kịch bản 5
+                if (opt.ans === '510') {
+                    opt.q = 'Quán pha hai loại nước: loại A cần 2 quả cam, 1 quả dứa, bán 25 nghìn/ly; loại B cần 1 quả cam, 2 quả dứa, bán 35 nghìn/ly. Có tối đa 30 quả cam và 24 quả dứa. Doanh thu lớn nhất là bao nhiêu nghìn đồng?';
+                    opt.ex = 'Hệ $2x+y\\le 30, x+2y\\le 24, x,y\\ge 0$. $F=25x+35y$ đạt max tại $(12;6)$ bằng $510$.';
+                }
                 p3.push({ topic: 'Bất phương trình & Hệ BPT', question: opt.q, answer: opt.ans, explanation: opt.ex, userInput: ['', '', '', ''], locked: false, isCorrect: false });
             }
+
+            // TLN 2: Diện tích tam giác / Hệ thức lượng (nhiều dạng)
             {
-                const h = pick([{ a: 13, b: 14, c: 15, p: 21, s: 84 }, { a: 10, b: 17, c: 21, p: 24, s: 84 }, { a: 13, b: 20, c: 21, p: 27, s: 126 }, { a: 10, b: 13, c: 13, p: 18, s: 60 }, { a: 12, b: 17, c: 25, p: 27, s: 90 }]);
-                p3.push({ topic: 'Hệ thức lượng tam giác', question: `Tam giác $ABC$ có ba cạnh $a = ${h.a}, b = ${h.b}, c = ${h.c}$. Tính diện tích tam giác $ABC$.`, answer: String(h.s), explanation: `$p = ${h.p} \\Rightarrow S = \\sqrt{p(p-a)(p-b)(p-c)} = ${h.s}$.`, userInput: ['', '', '', ''], locked: false, isCorrect: false });
+                const q2 = pickFresh('bv_p3_2', [
+                    () => {
+                        const h = pick([
+                            { a: 13, b: 14, c: 15, p: 21, s: 84 }, { a: 10, b: 17, c: 21, p: 24, s: 84 },
+                            { a: 13, b: 20, c: 21, p: 27, s: 126 }, { a: 10, b: 13, c: 13, p: 18, s: 60 },
+                            { a: 12, b: 17, c: 25, p: 27, s: 90 }, { a: 7, b: 15, c: 20, p: 21, s: 42 }
+                        ]);
+                        return { q: `Tam giác $ABC$ có ba cạnh $a = ${h.a}, b = ${h.b}, c = ${h.c}$. Tính diện tích tam giác $ABC$.`, ans: String(h.s), ex: `$p = ${h.p} \\Rightarrow S = \\sqrt{p(p-a)(p-b)(p-c)} = ${h.s}$.` };
+                    },
+                    () => {
+                        const b = pick([6, 8, 10]), c = pick([8, 12, 14]), s = (b * c) / 4;
+                        return { q: `Cho tam giác $ABC$ có $AB = ${c}, AC = ${b}$ và $\\widehat{A} = 30^\\circ$. Tính diện tích tam giác $ABC$.`, ans: String(s), ex: `$S = \\dfrac{1}{2}bc\\sin 30^\\circ = \\dfrac{${b}\\cdot ${c}}{4} = ${s}$.` };
+                    },
+                    () => {
+                        const t = pick([{ b: 5, c: 8, A: 60, a: 7 }, { b: 7, c: 8, A: 120, a: 13 }, { b: 6, c: 10, A: 120, a: 14 }]);
+                        return { q: `Hai tàu cùng rời cảng theo hai hướng hợp với nhau góc $${t.A}^\\circ$, lần lượt đi được $${t.b}$ km và $${t.c}$ km. Khoảng cách giữa hai tàu lúc đó là bao nhiêu km?`, ans: String(t.a), ex: `Áp dụng định lí côsin: $d = \\sqrt{${t.b}^2+${t.c}^2-2\\cdot ${t.b}\\cdot ${t.c}\\cos ${t.A}^\\circ} = ${t.a}$ km.` };
+                    }
+                ])();
+                p3.push({ topic: 'Hệ thức lượng tam giác', question: q2.q, answer: q2.ans, explanation: q2.ex, userInput: ['', '', '', ''], locked: false, isCorrect: false });
             }
+
+            // TLN 3: Góc giữa hai vectơ / Độ dài vectơ Oxy
             {
-                const a = pick([
+                const a = pickFresh('bv_p3_3', [
                     { u: '(1; 0)', v: '(-1; \\sqrt{3})', deg: '120', ex: '$\\cos(\\vec{u},\\vec{v}) = -\\dfrac{1}{2} \\Rightarrow \\alpha = 120$.' },
                     { u: '(1; 0)', v: '(1; \\sqrt{3})', deg: '60', ex: '$\\cos(\\vec{u},\\vec{v}) = \\dfrac{1}{2} \\Rightarrow \\alpha = 60$.' },
                     { u: '(3; 1)', v: '(2; 4)', deg: '45', ex: '$\\cos(\\vec{u},\\vec{v}) = \\dfrac{\\sqrt{2}}{2} \\Rightarrow \\alpha = 45$.' },
-                    { u: '(3; 1)', v: '(-2; -4)', deg: '135', ex: '$\\cos(\\vec{u},\\vec{v}) = -\\dfrac{\\sqrt{2}}{2} \\Rightarrow \\alpha = 135$.' }
+                    { u: '(3; 1)', v: '(-2; -4)', deg: '135', ex: '$\\cos(\\vec{u},\\vec{v}) = -\\dfrac{\\sqrt{2}}{2} \\Rightarrow \\alpha = 135$.' },
+                    { u: '(\\sqrt{3}; 1)', v: '(1; 0)', deg: '30', ex: '$\\cos(\\vec{u},\\vec{v}) = \\dfrac{\\sqrt{3}}{2} \\Rightarrow \\alpha = 30$.' },
+                    { u: '(2; -3)', v: '(6; 4)', deg: '90', ex: '$\\vec{u}\\cdot\\vec{v} = 12 - 12 = 0 \\Rightarrow \\alpha = 90$.' }
                 ]);
-                p3.push({ topic: 'Tọa độ Oxy', question: `Cho $\\vec{u} = ${a.u}, \\vec{v} = ${a.v}$. Góc giữa $\\vec{u}$ và $\\vec{v}$ là $\\alpha^\\circ$. Tính $\\alpha$.`, answer: a.deg, explanation: a.ex, userInput: ['', '', '', ''], locked: false, isCorrect: false });
+                p3.push({ topic: 'Tọa độ Oxy', question: `Trong $Oxy$, cho $\\vec{u} = ${a.u}, \\vec{v} = ${a.v}$. Góc giữa $\\vec{u}$ và $\\vec{v}$ là $\\alpha^\\circ$. Tính $\\alpha$.`, answer: a.deg, explanation: a.ex, userInput: ['', '', '', ''], locked: false, isCorrect: false });
             }
+
+            // TLN 4: Tìm x để vuông góc / cùng phương
             {
-                const v = pick([
+                const v = pickFresh('bv_p3_4', [
                     { q: 'Cho $\\vec{a} = (2 - x; 4)$ và $\\vec{b} = (3; 2x - 1)$. Tìm $x$ để $\\vec{a} \\perp \\vec{b}$.', ans: '-0,4', ex: '$3(2-x)+4(2x-1)=0 \\Leftrightarrow 5x=-2 \\Leftrightarrow x=-0{,}4$.' },
-                    { q: 'Cho $\\vec{u} = (6 - x; 4)$ và $\\vec{v} = (6 - 4x; -1)$. Tìm $x$ để $\\vec{u}, \\vec{v}$ cùng phương (làm tròn đến hàng phần mười).', ans: '1,8', ex: '$(6-x)(-1)-4(6-4x)=0 \\Leftrightarrow 17x=30 \\Rightarrow x \\approx 1{,}8$.' },
-                    { q: 'Cho $\\vec{a} = (x + 1; 3)$ và $\\vec{b} = (2; x - 4)$. Tìm $x$ để $\\vec{a} \\perp \\vec{b}$.', ans: '2', ex: '$2(x+1)+3(x-4)=0 \\Leftrightarrow 5x=10 \\Leftrightarrow x=2$.' }
+                    { q: 'Cho $\\vec{u} = (6 - x; 4)$ và $\\vec{v} = (6 - 4x; -1)$. Tìm $x$ để $\\vec{u}, \\vec{v}$ cùng phương (làm tròn hàng phần mười).', ans: '1,8', ex: '$(6-x)(-1)-4(6-4x)=0 \\Leftrightarrow 17x=30 \\Rightarrow x \\approx 1{,}8$.' },
+                    { q: 'Cho $\\vec{a} = (x + 1; 3)$ và $\\vec{b} = (2; x - 4)$. Tìm $x$ để $\\vec{a} \\perp \\vec{b}$.', ans: '2', ex: '$2(x+1)+3(x-4)=0 \\Leftrightarrow 5x=10 \\Leftrightarrow x=2$.' },
+                    { q: 'Cho $\\vec{u} = (x - 2; 3)$ và $\\vec{v} = (2; x - 1)$. Tìm $x$ để $\\vec{u} \\perp \\vec{v}$.', ans: '1,4', ex: '$2(x-2)+3(x-1)=0 \\Leftrightarrow 5x=7 \\Leftrightarrow x=1{,}4$.' },
+                    { q: 'Cho $\\vec{a} = (2x - 1; 6)$ và $\\vec{b} = (3; 2)$. Tìm $x$ để $\\vec{a}$ và $\\vec{b}$ cùng phương.', ans: '5', ex: '$2(2x-1) - 18 = 0 \\Leftrightarrow 4x = 20 \\Leftrightarrow x = 5$.' }
                 ]);
                 p3.push({ topic: 'Tọa độ Oxy', question: v.q, answer: v.ans, explanation: v.ex, userInput: ['', '', '', ''], locked: false, isCorrect: false });
             }
+
+            // TLN 5: Tứ phân vị (dịch chuyển ngẫu nhiên + đa dạng câu hỏi)
             {
-                const q = pick([
-                    { arr: [10, 12, 8, 14, 9, 15, 11, 10, 13, 12], ans: '34,5', ex: '$Q_1 = 10, Q_2 = 11{,}5, Q_3 = 13 \\Rightarrow Q_1+Q_2+Q_3 = 34{,}5$.' },
-                    { arr: [6, 13, 13, 12, 15, 13, 13, 16, 14, 15], ans: '41', ex: '$Q_1 = 13, Q_2 = 13, Q_3 = 15 \\Rightarrow Q_1+Q_2+Q_3 = 41$.' }
-                ]);
-                p3.push({ topic: 'Thống kê', question: `Cho mẫu số liệu: $${q.arr.join('; \\; ')}$. Tính tổng $Q_1 + Q_2 + Q_3$.`, answer: q.ans, explanation: q.ex, userInput: ['', '', '', ''], locked: false, isCorrect: false });
+                const shift = randInt(0, 5);
+                const q = pickFresh('bv_p3_5', [
+                    () => {
+                        const arr = shuffle([8, 9, 10, 10, 11, 12, 12, 13, 14, 15].map(v => v + shift));
+                        const q1 = 10 + shift, q2 = 11.5 + shift, q3 = 13 + shift;
+                        return { q: `Cho mẫu số liệu: $${arr.join('; \\; ')}$. Tính tổng $Q_1 + Q_2 + Q_3$.`, ans: fmtNumVN(q1 + q2 + q3), ex: `$Q_1 = ${q1}, Q_2 = ${fmtNumVN(q2)}, Q_3 = ${q3} \\Rightarrow Q_1+Q_2+Q_3 = ${fmtNumVN(q1 + q2 + q3)}$.` };
+                    },
+                    () => {
+                        const arr = shuffle([6, 12, 13, 13, 13, 13, 14, 15, 15, 16].map(v => v + shift));
+                        const q1 = 13 + shift, q2 = 13 + shift, q3 = 15 + shift;
+                        return { q: `Cho mẫu số liệu: $${arr.join('; \\; ')}$. Tính tổng $Q_1 + Q_2 + Q_3$.`, ans: fmtNumVN(q1 + q2 + q3), ex: `$Q_1 = ${q1}, Q_2 = ${q2}, Q_3 = ${q3} \\Rightarrow Q_1+Q_2+Q_3 = ${fmtNumVN(q1 + q2 + q3)}$.` };
+                    },
+                    () => {
+                        const arr = shuffle([5, 7, 8, 10, 12, 14, 16, 18, 20].map(v => v + shift));
+                        return { q: `Cho mẫu số liệu: $${arr.join('; \\; ')}$. Tính khoảng tứ phân vị $\\Delta_Q = Q_3 - Q_1$.`, ans: '9,5', ex: `$Q_1 = ${fmtNumVN(7.5 + shift)}, Q_3 = ${fmtNumVN(17 + shift)} \\Rightarrow \\Delta_Q = 9{,}5$.` };
+                    }
+                ])();
+                p3.push({ topic: 'Thống kê', question: q.q, answer: q.ans, explanation: q.ex, userInput: ['', '', '', ''], locked: false, isCorrect: false });
             }
+
+            // TLN 6: Công của lực / Hợp lực (đa dạng lực, góc, quãng đường)
             {
-                const w = pick([
-                    { F: 90, d: 100, ang: 60, ans: '4500', ex: '$A = 90\\cdot 100\\cdot\\cos 60^\\circ = 4500$ J.' },
-                    { F: 80, d: 60, ang: 60, ans: '2400', ex: '$A = 80\\cdot 60\\cdot\\cos 60^\\circ = 2400$ J.' },
-                    { F: 85, d: 50, ang: 30, ans: '3681', ex: '$A = 85\\cdot 50\\cdot\\cos 30^\\circ \\approx 3681$ J.' },
-                    { F: 60, d: 40, ang: 30, ans: '2078', ex: '$A = 60\\cdot 40\\cdot\\cos 30^\\circ \\approx 2078$ J.' }
+                const w = pickFresh('bv_p3_6', [
+                    { q: 'Lực $\\vec{F}$ độ lớn $90\\text{ N}$ làm vật dịch chuyển $100\\text{ m}$, hợp hướng dịch chuyển góc $60^\\circ$. Tính công (Jun).', ans: '4500', ex: '$A = 90\\cdot 100\\cdot\\cos 60^\\circ = 4500$ J.' },
+                    { q: 'Lực $\\vec{F}$ độ lớn $80\\text{ N}$ làm vật dịch chuyển $60\\text{ m}$, hợp hướng dịch chuyển góc $60^\\circ$. Tính công (Jun).', ans: '2400', ex: '$A = 80\\cdot 60\\cdot\\cos 60^\\circ = 2400$ J.' },
+                    { q: 'Lực $\\vec{F}$ độ lớn $85\\text{ N}$ làm vật dịch chuyển $50\\text{ m}$, hợp hướng dịch chuyển góc $30^\\circ$. Tính công (Jun, làm tròn hàng đơn vị).', ans: '3681', ex: '$A = 85\\cdot 50\\cdot\\cos 30^\\circ \\approx 3681$ J.' },
+                    { q: 'Lực $\\vec{F}$ độ lớn $60\\text{ N}$ làm vật dịch chuyển $40\\text{ m}$, hợp hướng dịch chuyển góc $30^\\circ$. Tính công (Jun, làm tròn hàng đơn vị).', ans: '2078', ex: '$A = 60\\cdot 40\\cdot\\cos 30^\\circ \\approx 2078$ J.' },
+                    { q: 'Hai lực $\\vec{F_1}, \\vec{F_2}$ cùng tác dụng vào một vật, có độ lớn lần lượt $30\\text{ N}$ và $50\\text{ N}$, hợp với nhau góc $60^\\circ$. Tính độ lớn hợp lực (N).', ans: '70', ex: '$|\\vec{F_1}+\\vec{F_2}| = \\sqrt{30^2+50^2+2\\cdot 30\\cdot 50\\cdot\\cos 60^\\circ} = 70$ N.' }
                 ]);
-                p3.push({ topic: 'Vectơ', question: `Lực $\\vec{F}$ độ lớn $${w.F}\\text{ N}$ làm vật dịch chuyển $${w.d}\\text{ m}$, hợp với hướng dịch chuyển góc $${w.ang}^\\circ$. Tính công (Jun, làm tròn hàng đơn vị).`, answer: w.ans, explanation: w.ex, userInput: ['', '', '', ''], locked: false, isCorrect: false });
+                p3.push({ topic: 'Vectơ', question: w.q, answer: w.ans, explanation: w.ex, userInput: ['', '', '', ''], locked: false, isCorrect: false });
             }
 
             return {
@@ -1165,308 +1558,640 @@
             const code = 'TD-' + randInt(1000, 9999);
             const p1 = [];
 
-            // 1. Tập hợp khoảng đoạn
+            // 1. Tập hợp khoảng đoạn (đa dạng ∩, ∪, \)
             {
                 const a = randInt(-5, -1), b = randInt(2, 6), c = randInt(0, b - 1), d = b + randInt(2, 5);
-                p1.push(buildShuffledMC({
-                    topic: 'Tập hợp',
-                    question: `Cho $A = [${a}; ${b})$ và $B = (${c}; ${d}]$. Tập hợp $A \\cap B$ là:`,
-                    correctOption: `$(${c}; ${b})$`,
-                    wrongOptions: [`$[${c}; ${b}]$`, `$[${a}; ${d}]$`, `$[${a}; ${c}]$`],
-                    explanation: `Phần tử thuộc cả hai tập thỏa $${c} < x < ${b}$, tức $(${c}; ${b})$.`
-                }));
-            }
-            // 2. Tập hợp thực tế (Ven)
-            {
-                const total = 40, math = randInt(24, 28), phys = randInt(20, 25), none = randInt(2, 5);
-                const both = math + phys - (total - none);
-                p1.push(buildShuffledMC({
-                    topic: 'Tập hợp',
-                    question: `Lớp 10A có ${total} học sinh: ${math} bạn thích Toán, ${phys} bạn thích Lí, ${none} bạn không thích cả hai. Số học sinh thích cả hai môn là:`,
-                    correctOption: `$${both}$`,
-                    wrongOptions: [`$${both + 2}$`, `$${both - 2}$`, `$${both + none}$`],
-                    explanation: `$|A\\cap B| = ${math} + ${phys} - (${total} - ${none}) = ${both}$.`
-                }));
-            }
-            // 3. Miền nghiệm BPT nâng cao
-            {
-                const k = randInt(2, 4);
-                p1.push(buildShuffledMC({
-                    topic: 'Bất phương trình & Hệ BPT',
-                    question: `Miền nghiệm của $${k}(x - 1) + 3(y + 2) < 4x - y + 1$ chứa điểm nào?`,
-                    correctOption: `$(5; -1)$`,
-                    wrongOptions: [`$(0; 2)$`, `$(1; 3)$`, `$(-2; 4)$`],
-                    explanation: `Rút gọn: $(${k - 4})x + 4y + ${5 - k} < 0$. Thay $(5; -1)$ được $${4 * k - 19} < 0$ (đúng).`
-                }));
-            }
-            // 4. Tính cosA
-            {
-                const s = pick([{ a: 7, b: 5, c: 8, cos: '\\dfrac{1}{2}' }, { a: 7, b: 3, c: 5, cos: '-\\dfrac{1}{2}' }, { a: 13, b: 7, c: 8, cos: '-\\dfrac{1}{2}' }]);
-                p1.push(buildShuffledMC({
-                    topic: 'Hệ thức lượng tam giác',
-                    question: `Tam giác $ABC$ có $a = ${s.a}, b = ${s.b}, c = ${s.c}$. Giá trị $\\cos A$ bằng:`,
-                    correctOption: `$${s.cos}$`,
-                    wrongOptions: [s.cos.startsWith('-') ? '$\\dfrac{1}{2}$' : '$-\\dfrac{1}{2}$', '$\\dfrac{\\sqrt{3}}{2}$', '$-\\dfrac{\\sqrt{3}}{2}$'],
-                    explanation: `$\\cos A = \\dfrac{b^2+c^2-a^2}{2bc} = ${s.cos}$.`
-                }));
-            }
-            // 5. Bán kính nội tiếp r
-            {
-                const tr = pick([{ a: 13, b: 14, c: 15, p: 21, S: 84, r: 4 }, { a: 5, b: 12, c: 13, p: 15, S: 30, r: 2 }, { a: 9, b: 12, c: 15, p: 18, S: 54, r: 3 }]);
-                p1.push(buildShuffledMC({
-                    topic: 'Hệ thức lượng tam giác',
-                    question: `Tam giác $ABC$ có $a = ${tr.a}, b = ${tr.b}, c = ${tr.c}$. Bán kính đường tròn nội tiếp $r$ là:`,
-                    correctOption: `$${tr.r}$`,
-                    wrongOptions: [`$${tr.r + 1}$`, `$${tr.r + 2}$`, `$${tr.r * 2}$`],
-                    explanation: `$p = ${tr.p}, S = ${tr.S} \\Rightarrow r = \\dfrac{S}{p} = ${tr.r}$.`
-                }));
-            }
-            // 6. Trung tuyến m_a
-            {
-                const s = pick([
-                    { a: 8, b: 7, c: 9, ok: '$7$', ex: '$m_a^2 = \\dfrac{2(7^2+9^2)-8^2}{4} = 49 \\Rightarrow m_a = 7$.' },
-                    { a: 6, b: 5, c: 7, ok: '$2\\sqrt{7}$', ex: '$m_a^2 = \\dfrac{2(5^2+7^2)-6^2}{4} = 28 \\Rightarrow m_a = 2\\sqrt{7}$.' }
-                ]);
-                p1.push(buildShuffledMC({
-                    topic: 'Hệ thức lượng tam giác',
-                    question: `Tam giác $ABC$ có $BC = ${s.a}, AC = ${s.b}, AB = ${s.c}$. Độ dài trung tuyến $AM$ bằng:`,
-                    correctOption: s.ok, wrongOptions: ['$6$', '$8$', '$\\sqrt{34}$'], explanation: s.ex
-                }));
-            }
-            // 7. Phân tích vectơ
-            p1.push(buildShuffledMC({
-                topic: 'Vectơ',
-                question: 'Cho tam giác $ABC$ có trọng tâm $G$. Khẳng định nào đúng?',
-                correctOption: '$\\overrightarrow{AG} = \\dfrac{1}{3}\\overrightarrow{AB} + \\dfrac{1}{3}\\overrightarrow{AC}$',
-                wrongOptions: ['$\\overrightarrow{AG} = \\dfrac{1}{2}\\overrightarrow{AB} + \\dfrac{1}{2}\\overrightarrow{AC}$', '$\\overrightarrow{AG} = \\dfrac{2}{3}\\overrightarrow{AB} + \\dfrac{2}{3}\\overrightarrow{AC}$', '$\\overrightarrow{AG} = \\dfrac{1}{3}\\overrightarrow{AB} - \\dfrac{1}{3}\\overrightarrow{AC}$'],
-                explanation: 'Với $M$ là trung điểm $BC$: $\\overrightarrow{AG} = \\dfrac{2}{3}\\overrightarrow{AM} = \\dfrac{1}{3}(\\overrightarrow{AB}+\\overrightarrow{AC})$.'
-            }));
-            // 8. Độ dài tổng vectơ
-            {
-                const a = pick([2, 4, 6]);
-                p1.push(buildShuffledMC({
-                    topic: 'Vectơ',
-                    question: `Cho tam giác đều $ABC$ cạnh $${a}$. Tính $|\\overrightarrow{AB} + \\overrightarrow{AC}|$:`,
-                    correctOption: `$${a}\\sqrt{3}$`,
-                    wrongOptions: [`$${a}$`, `$${a * 2}$`, `$\\dfrac{${a}\\sqrt{3}}{2}$`],
-                    explanation: `$|\\overrightarrow{AB}+\\overrightarrow{AC}| = 2AM = 2\\cdot\\dfrac{${a}\\sqrt{3}}{2} = ${a}\\sqrt{3}$.`
-                }));
-            }
-            // 9. SVG điểm P
-            p1.push(generateVectorRatioMC());
-            // 10. Ba điểm thẳng hàng
-            {
-                const m = randInt(3, 8), yAns = m + 1;
-                p1.push(buildShuffledMC({
-                    topic: 'Tọa độ Oxy',
-                    question: `Cho $A(1; 2), B(3; 4), C(${m}; y)$. Tìm $y$ để $A, B, C$ thẳng hàng:`,
-                    correctOption: `$y = ${yAns}$`,
-                    wrongOptions: [`$y = ${yAns - 2}$`, `$y = ${yAns + 2}$`, `$y = ${m - 1}$`],
-                    explanation: `$\\overrightarrow{AB}=(2;2), \\overrightarrow{AC}=(${m - 1};y-2)$ cùng phương $\\Leftrightarrow y = ${yAns}$.`
-                }));
-            }
-            // 11. Hình bình hành Oxy
-            {
-                const ax = randInt(-2, 2), ay = randInt(-2, 2);
-                const bx = ax + randInt(2, 4), by = ay + randInt(1, 3);
-                const cx = bx + randInt(1, 3), cy = by - randInt(2, 4);
-                const dx = ax + cx - bx, dy = ay + cy - by;
-                p1.push(buildShuffledMC({
-                    topic: 'Tọa độ Oxy',
-                    question: `Cho $A(${ax}; ${ay}), B(${bx}; ${by}), C(${cx}; ${cy})$. Tìm $D$ để $ABCD$ là hình bình hành:`,
-                    correctOption: `$(${dx}; ${dy})$`,
-                    wrongOptions: [`$(${bx + cx - ax}; ${by + cy - ay})$`, `$(${dx + 2}; ${dy - 1})$`, `$(${-dx}; ${-dy})$`],
-                    explanation: `$\\overrightarrow{AB} = \\overrightarrow{DC} \\Rightarrow D(x_A+x_C-x_B; y_A+y_C-y_B) = (${dx}; ${dy})$.`
-                }));
-            }
-            // 12. Khoảng tứ phân vị
-            {
-                const shift = randInt(0, 8);
-                const arr = [12, 15, 16, 18, 20, 22, 25, 28, 30].map(v => v + shift);
-                p1.push(buildShuffledMC({
-                    topic: 'Thống kê',
-                    question: `Cho mẫu số liệu: $${arr.join('; \\; ')}$. Khoảng tứ phân vị $\\Delta_Q$ bằng:`,
-                    correctOption: `$11$`,
-                    wrongOptions: [`$18$`, `$10$`, `$12{,}5$`],
-                    explanation: `$Q_1 = ${fmtNumVN(15.5 + shift)}, Q_3 = ${fmtNumVN(26.5 + shift)} \\Rightarrow \\Delta_Q = Q_3 - Q_1 = 11$.`
-                }));
-            }
-
-            // Phần II: 2 câu Đúng/Sai
-            const p2 = [];
-            {
-                const c1 = pick([8, 10]), c2 = pick([5, 6]);
-                const fB = 3 * c2 + 4 * (c1 - c2), fC = 4 * c1;
-                const okD = Math.random() < 0.5;
-                p2.push({
-                    topic: 'Bất phương trình & Hệ BPT',
-                    stem: `Cho hệ $\\begin{cases} x \\ge 0, y \\ge 0 \\\\ x + y \\le ${c1} \\\\ x \\le ${c2} \\end{cases}$ và $F(x; y) = 3x + 4y$.`,
-                    statements: [
-                        { key: 'a', text: `Điểm $M(${c2 - 1}; ${c1 - c2})$ thuộc miền nghiệm.`, answer: true, explain: 'Thay vào tất cả các BPT đều thỏa mãn.' },
-                        { key: 'b', text: `Điểm $N(${c2}; ${c1 - c2 + 1})$ là đỉnh của miền nghiệm.`, answer: false, explain: `$x+y = ${c1 + 1} > ${c1}$ (không thuộc miền nghiệm).` },
-                        { key: 'c', text: `Tại đỉnh $B(${c2}; ${c1 - c2})$ thì $F = ${fB}$.`, answer: true, explain: `$F(${c2}; ${c1 - c2}) = 3\\cdot ${c2} + 4\\cdot ${c1 - c2} = ${fB}$.` },
-                        { key: 'd', text: `Giá trị lớn nhất của $F$ là $${okD ? fC : fB}$.`, answer: okD, explain: `Các đỉnh cho $0, ${3 * c2}, ${fB}, ${fC} \\Rightarrow \\max F = ${fC}$.` }
-                    ],
-                    userAnswers: [null, null, null, null], locked: false, earnedScore: 0
-                });
-            }
-            {
-                const x0 = randInt(-1, 3), y0 = randInt(-1, 3);
-                const bx = x0 + 4, by = y0, cx = x0, cy = y0 + 3;
-                const ix = x0 + 2, iy = y0 + 1.5;
-                const okC = Math.random() < 0.5;
-                p2.push({
-                    topic: 'Tọa độ Oxy',
-                    stem: `Trong $Oxy$, cho $A(${x0}; ${y0}), B(${bx}; ${by}), C(${cx}; ${cy})$.`,
-                    statements: [
-                        { key: 'a', text: '$\\overrightarrow{AB} = (4; 0)$ và $\\overrightarrow{AC} = (0; 3)$.', answer: true, explain: 'Tính trực tiếp từ tọa độ điểm cuối trừ điểm đầu.' },
-                        { key: 'b', text: 'Tam giác $ABC$ vuông tại $A$.', answer: true, explain: '$\\overrightarrow{AB}\\cdot\\overrightarrow{AC} = 0 \\Rightarrow AB \\perp AC$.' },
-                        { key: 'c', text: `Diện tích tam giác $ABC$ bằng $${okC ? 6 : 12}$.`, answer: okC, explain: '$S = \\dfrac{1}{2}\\cdot 4\\cdot 3 = 6$.' },
-                        { key: 'd', text: `Tâm ngoại tiếp $\\triangle ABC$ là $(${ix}; ${fmtNumVN(iy)})$.`, answer: true, explain: `Là trung điểm cạnh huyền $BC$: $(${ix}; ${fmtNumVN(iy)})$.` }
-                    ],
-                    userAnswers: [null, null, null, null], locked: false, earnedScore: 0
-                });
-            }
-
-            // Phần III: 4 câu Trả lời ngắn
-            const p3 = [];
-            {
-                const a = randInt(2, 5);
-                p3.push({
-                    topic: 'Tập hợp',
-                    question: `Cho $A = [-${a}; 4]$ và $B = (m - 1; m + 3]$. Có bao nhiêu số nguyên $m \\in [-5; 5]$ để $B \\subset A$?`,
-                    answer: String(a + 1),
-                    explanation: `$B \\subset A \\Leftrightarrow ${1 - a} \\le m \\le 1$. Có $${a + 1}$ giá trị nguyên.`,
-                    userInput: ['', '', '', ''], locked: false, isCorrect: false
-                });
-            }
-            {
-                const d = pick([20, 30, 40]);
-                const h = Math.round(d * Math.sqrt(3) / 2 * 10) / 10;
-                p3.push({
-                    topic: 'Hệ thức lượng tam giác',
-                    question: `Từ hai điểm $A, B$ thẳng hàng với chân tháp $C$ ($AB = ${d}\\text{ m}$, $B$ giữa $A, C$), góc nâng tới đỉnh tháp lần lượt là $30^\\circ$ và $60^\\circ$. Tính chiều cao tháp (m, làm tròn hàng phần mười).`,
-                    answer: fmtNumVN(h),
-                    explanation: `$BD = AB = ${d} \\Rightarrow h = ${d}\\sin 60^\\circ \\approx ${fmtNumVN(h)}$ m.`,
-                    userInput: ['', '', '', ''], locked: false, isCorrect: false
-                });
-            }
-            {
-                if (Math.random() < 0.5) {
-                    p3.push({
-                        topic: 'Tọa độ Oxy',
-                        question: 'Cho $A(0; 2), B(5; 2)$. Tìm tổng các hoành độ điểm $M \\in Ox$ sao cho $\\triangle MAB$ vuông tại $M$.',
-                        answer: '5',
-                        explanation: '$-x(5-x)+4=0 \\Leftrightarrow x^2-5x+4=0 \\Rightarrow x_1+x_2 = 5$.',
-                        userInput: ['', '', '', ''], locked: false, isCorrect: false
-                    });
+                const mode = pickFresh('td_p1_1', ['inter', 'union', 'diff']);
+                if (mode === 'inter') {
+                    p1.push(buildShuffledMC({
+                        topic: 'Tập hợp',
+                        question: `Cho $A = [${a}; ${b})$ và $B = (${c}; ${d}]$. Tập hợp $A \\cap B$ là:`,
+                        correctOption: `$(${c}; ${b})$`,
+                        wrongOptions: [`$[${c}; ${b}]$`, `$[${a}; ${d}]$`, `$[${a}; ${c}]$`],
+                        explanation: `Phần tử thuộc cả hai tập thỏa $${c} < x < ${b}$, tức $(${c}; ${b})$.`
+                    }));
+                } else if (mode === 'union') {
+                    p1.push(buildShuffledMC({
+                        topic: 'Tập hợp',
+                        question: `Cho $A = [${a}; ${b})$ và $B = (${c}; ${d}]$. Tập hợp $A \\cup B$ là:`,
+                        correctOption: `$[${a}; ${d}]$`,
+                        wrongOptions: [`$(${a}; ${d})$`, `$(${c}; ${b})$`, `$[${a}; ${c}]$`],
+                        explanation: `Hợp của hai tập hợp kéo dài từ $[${a}$ đến ${d}]$: $[${a}; ${d}]$.`
+                    }));
                 } else {
-                    p3.push({
-                        topic: 'Tọa độ Oxy',
-                        question: 'Cho $A(1; 3), B(7; 3)$. Tìm hoành độ điểm $M \\in Ox$ sao cho $\\triangle MAB$ vuông tại $M$.',
-                        answer: '4',
-                        explanation: '$(1-x)(7-x)+9=0 \\Leftrightarrow (x-4)^2=0 \\Leftrightarrow x=4$.',
-                        userInput: ['', '', '', ''], locked: false, isCorrect: false
-                    });
+                    p1.push(buildShuffledMC({
+                        topic: 'Tập hợp',
+                        question: `Cho $A = [${a}; ${b})$ và $B = (${c}; ${d}]$. Tập hợp $A \\setminus B$ là:`,
+                        correctOption: `$[${a}; ${c}]$`,
+                        wrongOptions: [`$[${a}; ${c})$`, `$(${c}; ${b})$`, `$[${b}; ${d}]$`],
+                        explanation: `Lấy các phần tử thuộc $A$ nhưng không thuộc $B$: $[${a}; ${c}]$.`
+                    }));
                 }
             }
-            {
-                const base = randInt(5, 12), step = pick([1, 2]);
-                const nums = [-2, -1, 0, 1, 2].map(o => base + o * step);
-                const variance = 2 * step * step;
-                p3.push({
-                    topic: 'Thống kê',
-                    question: `Tính phương sai $s^2$ của mẫu số liệu: $${nums.join('; \\; ')}$.`,
-                    answer: String(variance),
-                    explanation: `$\\overline{x} = ${base} \\Rightarrow s^2 = \\dfrac{10\\cdot ${step}^2}{5} = ${variance}$.`,
-                    userInput: ['', '', '', ''], locked: false, isCorrect: false
-                });
-            }
 
-            // Phần IV: 3 câu Tự luận ngẫu nhiên trong 4 chuyên đề
-            const essayPool = [
-                (() => {
-                    const a = randInt(-4, -1), b = randInt(3, 6), c = randInt(0, 2), d = b + randInt(2, 4);
-                    const pairRe = (x, y) => new RegExp(`(?<!\\d)${String(x).replace('-', '[-−–]?')}[\\s;,.:|]{1,4}${y}(?!\\d)`);
+            // 2. Tập hợp nâng cao (Ven / Tập con / Phần tử nguyên)
+            p1.push(pickFresh('td_p1_2', [
+                () => {
+                    const total = pick([38, 40, 42]), math = randInt(23, 27), phys = randInt(19, 24), none = randInt(2, 5);
+                    const both = math + phys - (total - none);
+                    return buildShuffledMC({
+                        topic: 'Tập hợp',
+                        question: `Lớp 10A có ${total} học sinh: ${math} bạn thích Toán, ${phys} bạn thích Lí, ${none} bạn không thích cả hai. Số học sinh thích cả hai môn là:`,
+                        correctOption: `$${both}$`,
+                        wrongOptions: [`$${both + 2}$`, `$${both - 2}$`, `$${both + none}$`],
+                        explanation: `$|A\\cap B| = ${math} + ${phys} - (${total} - ${none}) = ${both}$.`
+                    });
+                },
+                () => {
+                    const n = pick([4, 5, 6]);
+                    const ans = Math.pow(2, n);
+                    return buildShuffledMC({
+                        topic: 'Tập hợp',
+                        question: `Tập hợp $X$ có $${n}$ phần tử. Số tập con của tập hợp $X$ là:`,
+                        correctOption: `$${ans}$`,
+                        wrongOptions: [`$${n * 2}$`, `$${ans - 1}$`, `$${n * n}$`],
+                        explanation: `Số tập con của tập có $n$ phần tử là $2^n = 2^{${n}} = ${ans}$.`
+                    });
+                },
+                () => {
+                    const m = randInt(2, 5);
+                    const count = 2 * m + 1;
+                    return buildShuffledMC({
+                        topic: 'Tập hợp',
+                        question: `Tập hợp $A = \\{x \\in \\mathbb{Z} \\mid |x| \\le ${m}\\}$ có bao nhiêu phần tử?`,
+                        correctOption: `$${count}$`,
+                        wrongOptions: [`$${2 * m}$`, `$${m + 1}$`, `$${count + 2}$`],
+                        explanation: `Các số nguyên từ $-${m}$ đến $${m}$ có $2\\cdot ${m} + 1 = ${count}$ phần tử.`
+                    });
+                }
+            ])());
+
+            // 3. BPT / Hệ BPT nâng cao (3 dạng)
+            p1.push(pickFresh('td_p1_3', [
+                () => {
+                    const k = pick([2, 3]);
+                    return buildShuffledMC({
+                        topic: 'Bất phương trình & Hệ BPT',
+                        question: `Miền nghiệm của $${k}(x - 1) + 3(y + 2) < 4x - y + 1$ chứa điểm nào?`,
+                        correctOption: `$(5; -1)$`,
+                        wrongOptions: [`$(0; 2)$`, `$(1; 3)$`, `$(-2; 4)$`],
+                        explanation: `Rút gọn: $(${k - 4})x + 4y + ${5 - k} < 0$. Thay $(5; -1)$ được $${4 * k - 19} < 0$ (đúng).`
+                    });
+                },
+                () => {
+                    const a = pick([4, 6]), b = pick([3, 5]);
+                    const area = (a * b) / 2;
+                    return buildShuffledMC({
+                        topic: 'Bất phương trình & Hệ BPT',
+                        question: `Diện tích miền nghiệm của hệ $\\begin{cases} x \\ge 0, y \\ge 0 \\\\ ${a}x + ${b}y \\le ${a * b} \\end{cases}$ bằng:`,
+                        correctOption: `$${area}$`,
+                        wrongOptions: [`$${a * b}$`, `$${area + 2}$`, `$${a + b}$`],
+                        explanation: `Miền nghiệm là tam giác vuông đỉnh $O(0;0), (${b};0), (0;${a})$ có diện tích $\\dfrac{1}{2}\\cdot ${b}\\cdot ${a} = ${area}$.`
+                    });
+                },
+                () => {
+                    const x0 = randInt(2, 4), y0 = randInt(1, 3), m0 = x0 + 2 * y0;
+                    return buildShuffledMC({
+                        topic: 'Bất phương trình & Hệ BPT',
+                        question: `Tìm tất cả giá trị $m$ để $(${x0}; ${y0})$ thuộc miền nghiệm của $x + 2y \\le m$:`,
+                        correctOption: `$m \\ge ${m0}$`,
+                        wrongOptions: [`$m > ${m0}$`, `$m \\le ${m0}$`, `$m < ${m0}$`],
+                        explanation: `Thay $(${x0}; ${y0})$ vào BPT: $${x0} + 2\\cdot ${y0} \\le m \\Leftrightarrow m \\ge ${m0}$.`
+                    });
+                }
+            ])());
+
+            // 4. Tính cosA / nhận dạng tam giác
+            p1.push(pickFresh('td_p1_4', [
+                () => {
+                    const s = pick([{ a: 7, b: 5, c: 8, cos: '\\dfrac{1}{2}' }, { a: 7, b: 3, c: 5, cos: '-\\dfrac{1}{2}' }, { a: 13, b: 7, c: 8, cos: '-\\dfrac{1}{2}' }]);
+                    return buildShuffledMC({
+                        topic: 'Hệ thức lượng tam giác',
+                        question: `Tam giác $ABC$ có $a = ${s.a}, b = ${s.b}, c = ${s.c}$. Giá trị $\\cos A$ bằng:`,
+                        correctOption: `$${s.cos}$`,
+                        wrongOptions: [s.cos.startsWith('-') ? '$\\dfrac{1}{2}$' : '$-\\dfrac{1}{2}$', '$\\dfrac{\\sqrt{3}}{2}$', '$-\\dfrac{\\sqrt{3}}{2}$'],
+                        explanation: `$\\cos A = \\dfrac{b^2+c^2-a^2}{2bc} = ${s.cos}$.`
+                    });
+                },
+                () => {
+                    const s = pick([
+                        { a: 6, b: 7, c: 10, type: 'tam giác tù', ex: '$6^2 + 7^2 = 85 < 10^2 = 100 \\Rightarrow \\cos C < 0$, tam giác tù.' },
+                        { a: 5, b: 6, c: 7, type: 'tam giác nhọn', ex: '$5^2 + 6^2 = 61 > 7^2 = 49 \\Rightarrow \\cos C > 0$, cả 3 góc đều nhọn.' },
+                        { a: 8, b: 15, c: 17, type: 'tam giác vuông', ex: '$8^2 + 15^2 = 289 = 17^2 \\Rightarrow$ tam giác vuông.' }
+                    ]);
+                    const others = ['tam giác nhọn', 'tam giác vuông', 'tam giác tù', 'tam giác đều'].filter(x => x !== s.type);
+                    return buildShuffledMC({
+                        topic: 'Hệ thức lượng tam giác',
+                        question: `Tam giác $ABC$ có độ dài ba cạnh $a = ${s.a}, b = ${s.b}, c = ${s.c}$ là:`,
+                        correctOption: s.type, wrongOptions: others, explanation: s.ex
+                    });
+                }
+            ])());
+
+            // 5. Bán kính nội tiếp r / Đường cao h_a
+            p1.push(pickFresh('td_p1_5', [
+                () => {
+                    const tr = pick([{ a: 13, b: 14, c: 15, p: 21, S: 84, r: 4 }, { a: 5, b: 12, c: 13, p: 15, S: 30, r: 2 }, { a: 9, b: 12, c: 15, p: 18, S: 54, r: 3 }]);
+                    return buildShuffledMC({
+                        topic: 'Hệ thức lượng tam giác',
+                        question: `Tam giác $ABC$ có $a = ${tr.a}, b = ${tr.b}, c = ${tr.c}$. Bán kính đường tròn nội tiếp $r$ là:`,
+                        correctOption: `$${tr.r}$`,
+                        wrongOptions: [`$${tr.r + 1}$`, `$${tr.r + 2}$`, `$${tr.r * 2}$`],
+                        explanation: `$p = ${tr.p}, S = ${tr.S} \\Rightarrow r = \\dfrac{S}{p} = ${tr.r}$.`
+                    });
+                },
+                () => {
+                    const tr = pick([{ a: 14, b: 13, c: 15, S: 84, ha: 12 }, { a: 10, b: 13, c: 13, S: 60, ha: 12 }, { a: 21, b: 10, c: 17, S: 84, ha: 8 }]);
+                    return buildShuffledMC({
+                        topic: 'Hệ thức lượng tam giác',
+                        question: `Tam giác $ABC$ có $a = ${tr.a}, b = ${tr.b}, c = ${tr.c}$. Độ dài đường cao $h_a$ bằng:`,
+                        correctOption: `$${tr.ha}$`,
+                        wrongOptions: [`$${tr.ha - 2}$`, `$${tr.ha + 2}$`, `$${tr.ha / 2}$`],
+                        explanation: `Theo Heron $S = ${tr.S} \\Rightarrow h_a = \\dfrac{2S}{a} = \\dfrac{${2 * tr.S}}{${tr.a}} = ${tr.ha}$.`
+                    });
+                }
+            ])());
+
+            // 6. Trung tuyến m_a / Định lí sin nâng cao
+            p1.push(pickFresh('td_p1_6', [
+                () => {
+                    const s = pick([
+                        { a: 8, b: 7, c: 9, ok: '$7$', w: ['$6$', '$8$', '$\\sqrt{34}$'], ex: '$m_a^2 = \\dfrac{2(7^2+9^2)-8^2}{4} = 49 \\Rightarrow m_a = 7$.' },
+                        { a: 6, b: 5, c: 7, ok: '$2\\sqrt{7}$', w: ['$6$', '$\\sqrt{21}$', '$\\sqrt{34}$'], ex: '$m_a^2 = \\dfrac{2(5^2+7^2)-6^2}{4} = 28 \\Rightarrow m_a = 2\\sqrt{7}$.' },
+                        { a: 10, b: 7, c: 9, ok: '$\\sqrt{40}$', w: ['$6$', '$8$', '$\\sqrt{52}$'], ex: '$m_a^2 = \\dfrac{2(7^2+9^2)-10^2}{4} = 40 \\Rightarrow m_a = \\sqrt{40}$.' }
+                    ]);
+                    return buildShuffledMC({
+                        topic: 'Hệ thức lượng tam giác',
+                        question: `Tam giác $ABC$ có $BC = ${s.a}, AC = ${s.b}, AB = ${s.c}$. Độ dài trung tuyến $AM$ bằng:`,
+                        correctOption: s.ok, wrongOptions: s.w, explanation: s.ex
+                    });
+                },
+                () => {
+                    const b = pick([4, 6, 8]);
+                    return buildShuffledMC({
+                        topic: 'Hệ thức lượng tam giác',
+                        question: `Cho tam giác $ABC$ có $AC = ${b}\\sqrt{3}, \\widehat{A} = 120^\\circ, \\widehat{B} = 30^\\circ$. Độ dài cạnh $BC$ bằng:`,
+                        correctOption: `$${b * 3}$`,
+                        wrongOptions: [`$${b * 2}$`, `$${b}\\sqrt{3}$`, `$${b}$`],
+                        explanation: `$\\dfrac{BC}{\\sin 120^\\circ} = \\dfrac{AC}{\\sin 30^\\circ} \\Rightarrow BC = \\dfrac{${b}\\sqrt{3}\\cdot\\frac{\\sqrt{3}}{2}}{\\frac{1}{2}} = ${b * 3}$.`
+                    });
+                }
+            ])());
+
+            // 7. Phân tích vectơ (3 dạng)
+            p1.push(pickFresh('td_p1_7', [
+                () => buildShuffledMC({
+                    topic: 'Vectơ',
+                    question: 'Cho tam giác $ABC$ có trọng tâm $G$. Khẳng định nào đúng?',
+                    correctOption: '$\\overrightarrow{AG} = \\dfrac{1}{3}\\overrightarrow{AB} + \\dfrac{1}{3}\\overrightarrow{AC}$',
+                    wrongOptions: ['$\\overrightarrow{AG} = \\dfrac{1}{2}\\overrightarrow{AB} + \\dfrac{1}{2}\\overrightarrow{AC}$', '$\\overrightarrow{AG} = \\dfrac{2}{3}\\overrightarrow{AB} + \\dfrac{2}{3}\\overrightarrow{AC}$', '$\\overrightarrow{AG} = \\dfrac{1}{3}\\overrightarrow{AB} - \\dfrac{1}{3}\\overrightarrow{AC}$'],
+                    explanation: 'Với $M$ là trung điểm $BC$: $\\overrightarrow{AG} = \\dfrac{2}{3}\\overrightarrow{AM} = \\dfrac{1}{3}(\\overrightarrow{AB}+\\overrightarrow{AC})$.'
+                }),
+                () => buildShuffledMC({
+                    topic: 'Vectơ',
+                    question: 'Cho tam giác $ABC$, điểm $M$ thuộc cạnh $BC$ sao cho $MB = 2MC$. Biểu diễn $\\overrightarrow{AM}$ theo $\\overrightarrow{AB}, \\overrightarrow{AC}$ là:',
+                    correctOption: '$\\overrightarrow{AM} = \\dfrac{1}{3}\\overrightarrow{AB} + \\dfrac{2}{3}\\overrightarrow{AC}$',
+                    wrongOptions: ['$\\overrightarrow{AM} = \\dfrac{2}{3}\\overrightarrow{AB} + \\dfrac{1}{3}\\overrightarrow{AC}$', '$\\overrightarrow{AM} = \\dfrac{1}{2}\\overrightarrow{AB} + \\dfrac{1}{2}\\overrightarrow{AC}$', '$\\overrightarrow{AM} = \\dfrac{2}{3}\\overrightarrow{AB} - \\dfrac{1}{3}\\overrightarrow{AC}$'],
+                    explanation: '$\\overrightarrow{MB} = -2\\overrightarrow{MC} \\Rightarrow \\overrightarrow{AB}-\\overrightarrow{AM} = -2(\\overrightarrow{AC}-\\overrightarrow{AM}) \\Rightarrow \\overrightarrow{AM} = \\dfrac{1}{3}\\overrightarrow{AB}+\\dfrac{2}{3}\\overrightarrow{AC}$.'
+                }),
+                () => buildShuffledMC({
+                    topic: 'Vectơ',
+                    question: 'Cho hình bình hành $ABCD$, gọi $M$ là trung điểm $BC$. Biểu diễn $\\overrightarrow{AM}$ theo $\\overrightarrow{AB}, \\overrightarrow{AD}$ là:',
+                    correctOption: '$\\overrightarrow{AM} = \\overrightarrow{AB} + \\dfrac{1}{2}\\overrightarrow{AD}$',
+                    wrongOptions: ['$\\overrightarrow{AM} = \\dfrac{1}{2}\\overrightarrow{AB} + \\overrightarrow{AD}$', '$\\overrightarrow{AM} = \\overrightarrow{AB} - \\dfrac{1}{2}\\overrightarrow{AD}$', '$\\overrightarrow{AM} = \\overrightarrow{AB} + 2\\overrightarrow{AD}$'],
+                    explanation: '$\\overrightarrow{AM} = \\overrightarrow{AB} + \\overrightarrow{BM} = \\overrightarrow{AB} + \\dfrac{1}{2}\\overrightarrow{BC} = \\overrightarrow{AB} + \\dfrac{1}{2}\\overrightarrow{AD}$.'
+                })
+            ])());
+
+            // 8. Độ dài tổ hợp vectơ (3 dạng)
+            p1.push(pickFresh('td_p1_8', [
+                () => {
+                    const a = pick([2, 4, 6]);
+                    return buildShuffledMC({
+                        topic: 'Vectơ',
+                        question: `Cho tam giác đều $ABC$ cạnh $${a}$. Tính $|\\overrightarrow{AB} + \\overrightarrow{AC}|$:`,
+                        correctOption: `$${a}\\sqrt{3}$`,
+                        wrongOptions: [`$${a}$`, `$${a * 2}$`, `$\\dfrac{${a}\\sqrt{3}}{2}$`],
+                        explanation: `$|\\overrightarrow{AB}+\\overrightarrow{AC}| = 2AM = 2\\cdot\\dfrac{${a}\\sqrt{3}}{2} = ${a}\\sqrt{3}$.`
+                    });
+                },
+                () => {
+                    const a = pick([3, 4, 5, 6]);
+                    return buildShuffledMC({
+                        topic: 'Vectơ',
+                        question: `Cho hình vuông $ABCD$ cạnh $${a}$. Tính $|\\overrightarrow{AB} + \\overrightarrow{AD}|$:`,
+                        correctOption: `$${a}\\sqrt{2}$`,
+                        wrongOptions: [`$${a * 2}$`, `$${a}$`, `$${a}\\sqrt{3}$`],
+                        explanation: `$|\\overrightarrow{AB}+\\overrightarrow{AD}| = |\\overrightarrow{AC}| = AC = ${a}\\sqrt{2}$.`
+                    });
+                },
+                () => {
+                    const a = pick([2, 4, 6]);
+                    return buildShuffledMC({
+                        topic: 'Vectơ',
+                        question: `Cho tam giác đều $ABC$ cạnh $${a}$. Tích vô hướng $\\overrightarrow{AB}\\cdot\\overrightarrow{AC}$ bằng:`,
+                        correctOption: `$${(a * a) / 2}$`,
+                        wrongOptions: [`$${a * a}$`, `$-${(a * a) / 2}$`, `$${(a * a) / 2}\\sqrt{3}$`],
+                        explanation: `$\\overrightarrow{AB}\\cdot\\overrightarrow{AC} = ${a}\\cdot ${a}\\cdot\\cos 60^\\circ = ${(a * a) / 2}$.`
+                    });
+                }
+            ])());
+
+            // 9. SVG tỉ số vectơ
+            p1.push(generateVectorRatioMC('td_p1_9'));
+
+            // 10. Thẳng hàng / Vuông góc Oxy (2 dạng)
+            p1.push(pickFresh('td_p1_10', [
+                () => {
+                    const m = randInt(3, 8), yAns = m + 1;
+                    return buildShuffledMC({
+                        topic: 'Tọa độ Oxy',
+                        question: `Cho $A(1; 2), B(3; 4), C(${m}; y)$. Tìm $y$ để $A, B, C$ thẳng hàng:`,
+                        correctOption: `$y = ${yAns}$`,
+                        wrongOptions: [`$y = ${yAns - 2}$`, `$y = ${yAns + 2}$`, `$y = ${m - 1}$`],
+                        explanation: `$\\overrightarrow{AB}=(2;2), \\overrightarrow{AC}=(${m - 1};y-2)$ cùng phương $\\Leftrightarrow y = ${yAns}$.`
+                    });
+                },
+                () => {
+                    const k = randInt(2, 5), mAns = 2 * k;
+                    return buildShuffledMC({
+                        topic: 'Tọa độ Oxy',
+                        question: `Cho $\\vec{a} = (m; -2)$ và $\\vec{b} = (1; ${k})$. Tìm $m$ để $\\vec{a} \\perp \\vec{b}$:`,
+                        correctOption: `$m = ${mAns}$`,
+                        wrongOptions: [`$m = ${-mAns}$`, `$m = ${k}$`, `$m = ${mAns + 2}$`],
+                        explanation: `$\\vec{a}\\cdot\\vec{b} = m - ${2 * k} = 0 \\Leftrightarrow m = ${mAns}$.`
+                    });
+                }
+            ])());
+
+            // 11. Hình bình hành / Điểm đối xứng Oxy (2 dạng)
+            p1.push(pickFresh('td_p1_11', [
+                () => {
+                    const ax = randInt(-2, 2), ay = randInt(-2, 2);
+                    const bx = ax + randInt(2, 4), by = ay + randInt(1, 3);
+                    const cx = bx + randInt(1, 3), cy = by - randInt(2, 4);
+                    const dx = ax + cx - bx, dy = ay + cy - by;
+                    return buildShuffledMC({
+                        topic: 'Tọa độ Oxy',
+                        question: `Cho $A(${ax}; ${ay}), B(${bx}; ${by}), C(${cx}; ${cy})$. Tìm $D$ để $ABCD$ là hình bình hành:`,
+                        correctOption: `$(${dx}; ${dy})$`,
+                        wrongOptions: [`$(${bx + cx - ax}; ${by + cy - ay})$`, `$(${dx + 2}; ${dy - 1})$`, `$(${-dx}; ${-dy})$`],
+                        explanation: `$\\overrightarrow{AB} = \\overrightarrow{DC} \\Rightarrow D(x_A+x_C-x_B; y_A+y_C-y_B) = (${dx}; ${dy})$.`
+                    });
+                },
+                () => {
+                    const ax = randInt(-3, 3), ay = randInt(-3, 3), ix = randInt(-2, 4), iy = randInt(-2, 4);
+                    const bx = 2 * ix - ax, by = 2 * iy - ay;
+                    return buildShuffledMC({
+                        topic: 'Tọa độ Oxy',
+                        question: `Trong $Oxy$, tìm tọa độ điểm $A'$ đối xứng với $A(${ax}; ${ay})$ qua $I(${ix}; ${iy})$:`,
+                        correctOption: `$(${bx}; ${by})$`,
+                        wrongOptions: [`$(${ax + ix}; ${ay + iy})$`, `$(${bx + 2}; ${by - 1})$`, `$(${2 * ax - ix}; ${2 * ay - iy})$`],
+                        explanation: `$I$ là trung điểm $AA' \\Rightarrow A'(2x_I - x_A; 2y_I - y_A) = (${bx}; ${by})$.`
+                    });
+                }
+            ])());
+
+            // 12. Thống kê nâng cao (Khoảng tứ phân vị / Phương sai / Độ lệch chuẩn)
+            p1.push(pickFresh('td_p1_12', [
+                () => {
+                    const shift = randInt(0, 8);
+                    const arr = [12, 15, 16, 18, 20, 22, 25, 28, 30].map(v => v + shift);
+                    return buildShuffledMC({
+                        topic: 'Thống kê',
+                        question: `Cho mẫu số liệu: $${arr.join('; \\; ')}$. Khoảng tứ phân vị $\\Delta_Q$ bằng:`,
+                        correctOption: `$11$`,
+                        wrongOptions: [`$18$`, `$10$`, `$12{,}5$`],
+                        explanation: `$Q_1 = ${fmtNumVN(15.5 + shift)}, Q_3 = ${fmtNumVN(26.5 + shift)} \\Rightarrow \\Delta_Q = Q_3 - Q_1 = 11$.`
+                    });
+                },
+                () => {
+                    const base = randInt(4, 12);
+                    const arr = [base - 2, base - 1, base, base + 1, base + 2];
+                    return buildShuffledMC({
+                        topic: 'Thống kê',
+                        question: `Phương sai $s^2$ của mẫu số liệu $${arr.join('; \\; ')}$ bằng:`,
+                        correctOption: `$2$`,
+                        wrongOptions: [`$\\sqrt{2}$`, `$4$`, `$2{,}5$`],
+                        explanation: `$\\overline{x} = ${base} \\Rightarrow s^2 = \\dfrac{4+1+0+1+4}{5} = 2$.`
+                    });
+                },
+                () => {
+                    const base = randInt(6, 15);
+                    const arr = [base - 3, base - 3, base, base + 3, base + 3];
+                    return buildShuffledMC({
+                        topic: 'Thống kê',
+                        question: `Độ lệch chuẩn $s$ của mẫu số liệu $${arr.join('; \\; ')}$ bằng:`,
+                        correctOption: `$\\dfrac{6\\sqrt{5}}{5}$`,
+                        wrongOptions: [`$7{,}2$`, `$3$`, `$\\dfrac{3\\sqrt{5}}{5}$`],
+                        explanation: `$\\overline{x} = ${base}, s^2 = \\dfrac{36}{5} \\Rightarrow s = \\sqrt{\\dfrac{36}{5}} = \\dfrac{6\\sqrt{5}}{5}$.`
+                    });
+                }
+            ])());
+
+            // Phần II: 2 câu Đúng/Sai nâng cao (chọn ngẫu nhiên 2 từ 4 chuyên đề)
+            const tdP2Pool = [
+                () => {
+                    const c1 = pick([8, 10, 12]), c2 = pick([5, 6]);
+                    const fB = 3 * c2 + 4 * (c1 - c2), fC = 4 * c1;
+                    const okD = Math.random() < 0.5;
+                    return {
+                        topic: 'Bất phương trình & Hệ BPT',
+                        stem: `Cho hệ $\\begin{cases} x \\ge 0, y \\ge 0 \\\\ x + y \\le ${c1} \\\\ x \\le ${c2} \\end{cases}$ và $F(x; y) = 3x + 4y$.`,
+                        statements: [
+                            { key: 'a', text: `Điểm $M(${c2 - 1}; ${c1 - c2})$ thuộc miền nghiệm.`, answer: true, explain: 'Thay vào tất cả các BPT đều thỏa mãn.' },
+                            { key: 'b', text: `Điểm $N(${c2}; ${c1 - c2 + 1})$ là đỉnh của miền nghiệm.`, answer: false, explain: `$x+y = ${c1 + 1} > ${c1}$ (không thuộc miền nghiệm).` },
+                            { key: 'c', text: `Tại đỉnh $B(${c2}; ${c1 - c2})$ thì $F = ${fB}$.`, answer: true, explain: `$F(${c2}; ${c1 - c2}) = 3\\cdot ${c2} + 4\\cdot ${c1 - c2} = ${fB}$.` },
+                            { key: 'd', text: `Giá trị lớn nhất của $F$ là $${okD ? fC : fB}$.`, answer: okD, explain: `Các đỉnh cho $0, ${3 * c2}, ${fB}, ${fC} \\Rightarrow \\max F = ${fC}$.` }
+                        ],
+                        userAnswers: [null, null, null, null], locked: false, earnedScore: 0
+                    };
+                },
+                () => {
+                    const x0 = randInt(-2, 3), y0 = randInt(-2, 3);
+                    const bx = x0 + 4, by = y0, cx = x0, cy = y0 + 3;
+                    const ix = x0 + 2, iy = y0 + 1.5;
+                    const okC = Math.random() < 0.5;
+                    return {
+                        topic: 'Tọa độ Oxy',
+                        stem: `Trong $Oxy$, cho $A(${x0}; ${y0}), B(${bx}; ${by}), C(${cx}; ${cy})$.`,
+                        statements: [
+                            { key: 'a', text: '$\\overrightarrow{AB} = (4; 0)$ và $\\overrightarrow{AC} = (0; 3)$.', answer: true, explain: 'Tính trực tiếp từ tọa độ điểm cuối trừ điểm đầu.' },
+                            { key: 'b', text: 'Tam giác $ABC$ vuông tại $A$.', answer: true, explain: '$\\overrightarrow{AB}\\cdot\\overrightarrow{AC} = 0 \\Rightarrow AB \\perp AC$.' },
+                            { key: 'c', text: `Diện tích tam giác $ABC$ bằng $${okC ? 6 : 12}$.`, answer: okC, explain: '$S = \\dfrac{1}{2}\\cdot 4\\cdot 3 = 6$.' },
+                            { key: 'd', text: `Tâm ngoại tiếp $\\triangle ABC$ là $(${ix}; ${fmtNumVN(iy)})$.`, answer: true, explain: `Là trung điểm cạnh huyền $BC$: $(${ix}; ${fmtNumVN(iy)})$.` }
+                        ],
+                        userAnswers: [null, null, null, null], locked: false, earnedScore: 0
+                    };
+                },
+                () => {
+                    const tr = pick([
+                        { a: 13, b: 14, c: 15, p: 21, S: 84, r: 4, RStr: '\\dfrac{65}{8}', ha: 12 },
+                        { a: 10, b: 17, c: 21, p: 24, S: 84, r: 3.5, RStr: '\\dfrac{85}{8}', ha: 16.8 }
+                    ]);
+                    const okC = Math.random() < 0.5;
+                    return {
+                        topic: 'Hệ thức lượng tam giác',
+                        stem: `Cho tam giác $ABC$ có độ dài ba cạnh $a = ${tr.a}, b = ${tr.b}, c = ${tr.c}$.`,
+                        statements: [
+                            { key: 'a', text: `Nửa chu vi tam giác là $p = ${tr.p}$.`, answer: true, explain: `$p = \\dfrac{${tr.a}+${tr.b}+${tr.c}}{2} = ${tr.p}$.` },
+                            { key: 'b', text: `Diện tích tam giác bằng $${tr.S}$.`, answer: true, explain: `Áp dụng công thức Heron: $S = ${tr.S}$.` },
+                            { key: 'c', text: `Bán kính đường tròn nội tiếp $r = ${fmtNumVN(okC ? tr.r : tr.r + 1)}$.`, answer: okC, explain: `$r = \\dfrac{S}{p} = ${fmtNumVN(tr.r)}$.` },
+                            { key: 'd', text: `Bán kính đường tròn ngoại tiếp $R = ${tr.RStr}$.`, answer: true, explain: `$R = \\dfrac{abc}{4S} = ${tr.RStr}$.` }
+                        ],
+                        userAnswers: [null, null, null, null], locked: false, earnedScore: 0
+                    };
+                },
+                () => {
+                    const a = randInt(-3, -1), b = randInt(3, 6), c = randInt(0, 2), d = b + randInt(2, 4);
+                    const okC = Math.random() < 0.5;
                     return {
                         topic: 'Tập hợp',
-                        question: `Cho $A = [${a}; ${b})$ và $B = (${c}; ${d}]$. Tìm và biểu diễn trên trục số: $A \\cap B$, $A \\cup B$, $A \\setminus B$, $C_{\\mathbb{R}}B$.`,
-                        rubric: `1) A ∩ B = (${c}; ${b}) (0,25đ). 2) A ∪ B = [${a}; ${d}] (0,25đ). 3) A \\ B = [${a}; ${c}] (0,25đ). 4) C_R(B) = (-∞; ${c}] ∪ (${d}; +∞) (0,25đ).`,
-                        checkpoints: [
-                            { label: `$A \\cap B = (${c}; ${b})$`, pts: 0.25, passed: false, match: (t) => pairRe(c, b).test(t) },
-                            { label: `$A \\cup B = [${a}; ${d}]$`, pts: 0.25, passed: false, match: (t) => pairRe(a, d).test(t) },
-                            { label: `$A \\setminus B = [${a}; ${c}]$`, pts: 0.25, passed: false, match: (t) => pairRe(a, c).test(t) },
-                            { label: `$C_{\\mathbb{R}}B = (-\\infty; ${c}] \\cup (${d}; +\\infty)$`, pts: 0.25, passed: false, match: (t) => (t.includes('∞') || /oo|vc|vo cuc|cr|c_r/.test(t)) && t.includes(String(c)) && t.includes(String(d)) }
+                        stem: `Cho hai tập hợp $A = [${a}; ${b})$ và $B = (${c}; ${d}]$.`,
+                        statements: [
+                            { key: 'a', text: `$A \\cap B = (${c}; ${b})$.`, answer: true, explain: `Giao hai tập là $(${c}; ${b})$.` },
+                            { key: 'b', text: `$A \\cup B = [${a}; ${d}]$.`, answer: true, explain: `Hợp hai tập là $[${a}; ${d}]$.` },
+                            { key: 'c', text: `$A \\setminus B = [${a}; ${c}${okC ? ']' : ')'}$.`, answer: okC, explain: `Vì $${c} \\notin B$ nên $${c} \\in A \\setminus B \\Rightarrow A \\setminus B = [${a}; ${c}]$.` },
+                            { key: 'd', text: `Số phần tử nguyên của $A \\cap B$ là $${b - c - 1}$.`, answer: true, explain: `Các số nguyên từ $${c + 1}$ đến $${b - 1}$ có $${b - c - 1}$ số.` }
                         ],
-                        solutionHtml: `<ul class="list-disc pl-5 space-y-1">
-                            <li>$A \\cap B = (${c}; ${b})$ (0,25đ)</li>
-                            <li>$A \\cup B = [${a}; ${d}]$ (0,25đ)</li>
-                            <li>$A \\setminus B = [${a}; ${c}]$ (0,25đ)</li>
-                            <li>$C_{\\mathbb{R}}B = (-\\infty; ${c}] \\cup (${d}; +\\infty)$ (0,25đ)</li>
-                        </ul>`
+                        userAnswers: [null, null, null, null], locked: false, earnedScore: 0
                     };
-                })(),
-                (() => {
-                    const c1 = pick([6, 8]), c2 = pick([4, 5]);
-                    const yB = c1 - c2, fA = 2 * c2, fB = 2 * c2 + 5 * yB, fC = 5 * c1;
-                    return {
-                        topic: 'Miền nghiệm',
-                        question: `Biểu diễn miền nghiệm của hệ $\\begin{cases} x \\ge 0, y \\ge 0 \\\\ x + y \\le ${c1} \\\\ x \\le ${c2} \\end{cases}$ và tìm giá trị lớn nhất của $F(x; y) = 2x + 5y$.`,
-                        rubric: `1) Vẽ đúng miền tứ giác OABC với các đường bờ x=0, y=0, x+y=${c1}, x=${c2} (0,5đ). 2) Tọa độ 4 đỉnh O(0;0), A(${c2};0), B(${c2};${yB}), C(0;${c1}) (0,25đ). 3) Kết luận max F = ${fC} tại C(0;${c1}) (0,25đ).`,
-                        checkpoints: [
-                            { label: `Biểu diễn đúng miền nghiệm tứ giác $OABC$`, pts: 0.25, passed: false, match: (t) => /oabc|mien|nghiem|ox|oy/.test(t) || (t.includes(`x+y=${c1}`) || t.includes(`x=${c2}`)) },
-                            { label: `Tọa độ các đỉnh $O(0;0), A(${c2};0), B(${c2};${yB}), C(0;${c1})$`, pts: 0.25, passed: false, match: (t) => new RegExp(`${c2}[\\s;,]{1,3}${yB}`).test(t) || (new RegExp(`${c2}[\\s;,]{1,3}0`).test(t) && new RegExp(`0[\\s;,]{1,3}${c1}`).test(t)) },
-                            { label: `Tính giá trị $F$ tại các đỉnh ($F(A)=${fA}, F(B)=${fB}$)`, pts: 0.25, passed: false, match: (t) => new RegExp(`\\b${fB}\\b`).test(t) || new RegExp(`\\b${fA}\\b`).test(t) },
-                            { label: `Kết luận $\\max F = ${fC}$ tại $C(0;${c1})$`, pts: 0.25, passed: false, match: (t) => new RegExp(`\\b${fC}\\b`).test(t) }
-                        ],
-                        solutionHtml: `<p>1) Miền nghiệm là tứ giác $OABC$ (kể cả bờ) với $O(0;0), A(${c2};0), B(${c2};${yB}), C(0;${c1})$ (0,75đ).</p>
-                        <p>2) Tính tại các đỉnh: $F(0;0)=0, F(A)=${fA}, F(B)=${fB}, F(C)=${fC} \\Rightarrow \\max F = ${fC}$ (0,25đ).</p>`
-                    };
-                })(),
-                (() => {
-                    const s = pick([
-                        { b: 8, c: 5, A: 60, a: 7, a2: 49, S: '10\\sqrt{3}', sCoeff: 10, sDec: /17[.,]3/, R: '\\dfrac{7\\sqrt{3}}{3}', rNum: 7, rDec: /4[.,]0/, ha: '\\dfrac{20\\sqrt{3}}{7}', haNum: 20, haDen: 7, haDec: /4[.,]9/ },
-                        { b: 10, c: 6, A: 120, a: 14, a2: 196, S: '15\\sqrt{3}', sCoeff: 15, sDec: /25[.,]9|26[.,]0/, R: '\\dfrac{14\\sqrt{3}}{3}', rNum: 14, rDec: /8[.,]0|8[.,]1/, ha: '\\dfrac{15\\sqrt{3}}{7}', haNum: 15, haDen: 7, haDec: /3[.,]7/ }
-                    ]);
-                    return {
-                        topic: 'Giải tam giác',
-                        question: `Cho tam giác $ABC$ có $AC = ${s.b}, AB = ${s.c}, \\widehat{A} = ${s.A}^\\circ$. Tính cạnh $BC$, diện tích $S$, đường cao $h_a$ và bán kính ngoại tiếp $R$.`,
-                        rubric: `1) BC = ${s.a} (0,25đ). 2) S = ${s.S} (0,25đ). 3) h_a = ${s.ha} (0,25đ). 4) R = ${s.R} (0,25đ).`,
-                        checkpoints: [
-                            { label: `Cạnh $a = BC = ${s.a}$`, pts: 0.25, passed: false, match: (t) => new RegExp(`\\b${s.a}\\b|\\b${s.a2}\\b`).test(t) },
-                            { label: `Diện tích $S = ${s.S}$`, pts: 0.25, passed: false, match: (t) => s.sDec.test(t) || (new RegExp(`\\b${s.sCoeff}\\b`).test(t) && /3|sqrt|v3|√/.test(t)) },
-                            { label: `Đường cao $h_a = ${s.ha}$`, pts: 0.25, passed: false, match: (t) => s.haDec.test(t) || (new RegExp(`\\b${s.haNum}\\b`).test(t) && new RegExp(`\\b${s.haDen}\\b`).test(t)) },
-                            { label: `Bán kính ngoại tiếp $R = ${s.R}$`, pts: 0.25, passed: false, match: (t) => s.rDec.test(t) || (/r\s*=/.test(t) && new RegExp(`\\b${s.rNum}\\b`).test(t)) }
-                        ],
-                        solutionHtml: `<ul class="list-disc pl-5 space-y-1">
-                            <li>$a = BC = ${s.a}$ (0,25đ)</li>
-                            <li>$S = \\dfrac{1}{2}bc\\sin A = ${s.S}$ (0,25đ)</li>
-                            <li>$h_a = \\dfrac{2S}{a} = ${s.ha}$ (0,25đ)</li>
-                            <li>$R = \\dfrac{a}{2\\sin A} = ${s.R}$ (0,25đ)</li>
-                        </ul>`
-                    };
-                })(),
-                (() => {
-                    const dx = randInt(-1, 2), dy = randInt(-1, 2);
-                    const A = [1 + dx, 2 + dy], B = [-2 + dx, 6 + dy], C = [4 + dx, 6 + dy], D = [7 + dx, 2 + dy];
-                    return {
-                        topic: 'Vectơ & Tọa độ',
-                        question: `Trong $Oxy$, cho $A(${A[0]}; ${A[1]}), B(${B[0]}; ${B[1]}), C(${C[0]}; ${C[1]})$. a) Tính $AB, AC$ và $\\cos\\widehat{BAC}$. b) Tìm $D$ để $ABCD$ là hình bình hành.`,
-                        rubric: `1) AB = (-3;4) => AB=5, AC = (3;4) => AC=5 (0,25đ). 2) cos(BAC) = 7/25 (0,25đ). 3) AB = DC => D(${D[0]}; ${D[1]}) (0,5đ).`,
-                        checkpoints: [
-                            { label: `Tính đúng $AB = 5$ và $AC = 5$`, pts: 0.25, passed: false, match: (t) => /\b5\b/.test(t) && (/3[\s;,]{1,3}4/.test(t) || /\b25\b/.test(t)) },
-                            { label: `Tính đúng $\\cos\\widehat{BAC} = \\dfrac{7}{25}$`, pts: 0.25, passed: false, match: (t) => /7\s*\/\s*25|0[.,]28/.test(t) || (/\b7\b/.test(t) && /\b25\b/.test(t)) },
-                            { label: `Lập đúng điều kiện $\\overrightarrow{AB} = \\overrightarrow{DC}$`, pts: 0.25, passed: false, match: (t) => /dc|bc|ad/.test(t) || new RegExp(`\\b${D[0]}\\b`).test(t) },
-                            { label: `Tìm đúng $D(${D[0]}; ${D[1]})$`, pts: 0.25, passed: false, match: (t) => new RegExp(`(?<!\\d)${D[0]}[\\s;,]{1,3}${D[1]}(?!\\d)`).test(t) }
-                        ],
-                        solutionHtml: `<p>a) $\\overrightarrow{AB}=(-3;4) \\Rightarrow AB=5$; $\\overrightarrow{AC}=(3;4) \\Rightarrow AC=5$ (0,25đ). $\\cos\\widehat{BAC} = \\dfrac{-9+16}{25} = \\dfrac{7}{25}$ (0,25đ).</p>
-                        <p>b) $\\overrightarrow{AB} = \\overrightarrow{DC} \\Rightarrow D(${D[0]}; ${D[1]})$ (0,5đ).</p>`
-                    };
-                })()
+                }
+            ];
+            const p2 = shuffle(tdP2Pool).slice(0, 2).map(fn => fn());
+
+            // Phần III: 4 câu Trả lời ngắn nâng cao (mỗi câu 2-3 dạng biến đổi)
+            const p3 = [];
+            p3.push(pickFresh('td_p3_1', [
+                () => {
+                    const a = randInt(2, 5);
+                    return { topic: 'Tập hợp', question: `Cho $A = [-${a}; 4]$ và $B = (m - 1; m + 3]$. Có bao nhiêu số nguyên $m \\in [-5; 5]$ để $B \\subset A$?`, answer: String(a + 1), explanation: `$B \\subset A \\Leftrightarrow ${1 - a} \\le m \\le 1$. Có $${a + 1}$ giá trị nguyên.` };
+                },
+                () => {
+                    const a = randInt(1, 4);
+                    return { topic: 'Tập hợp', question: `Cho $A = (-\\infty; ${a}]$ và $B = (m - 2; +\\infty)$. Có bao nhiêu số nguyên $m \\in [-6; 10]$ để $A \\cap B = \\emptyset$?`, answer: String(9 - a), explanation: `$A \\cap B = \\emptyset \\Leftrightarrow m - 2 \\ge ${a} \\Leftrightarrow m \\ge ${a + 2}$. Trong $[-6; 10]$ có $${9 - a}$ số nguyên.` };
+                }
+            ])());
+
+            p3.push(pickFresh('td_p3_2', [
+                () => {
+                    const d = pick([20, 30, 40]);
+                    const h = Math.round(d * Math.sqrt(3) / 2 * 10) / 10;
+                    return { topic: 'Hệ thức lượng tam giác', question: `Từ hai điểm $A, B$ thẳng hàng với chân tháp $C$ ($AB = ${d}\\text{ m}$, $B$ giữa $A, C$), góc nâng tới đỉnh tháp lần lượt là $30^\\circ$ và $60^\\circ$. Tính chiều cao tháp (m, làm tròn hàng phần mười).`, answer: fmtNumVN(h), explanation: `$BD = AB = ${d} \\Rightarrow h = ${d}\\sin 60^\\circ \\approx ${fmtNumVN(h)}$ m.` };
+                },
+                () => {
+                    const v1 = pick([20, 30]), v2 = pick([30, 40]);
+                    const s1 = v1 * 2, s2 = v2 * 2;
+                    const dist = Math.round(Math.sqrt(s1 * s1 + s2 * s2 + s1 * s2) * 10) / 10;
+                    return { topic: 'Hệ thức lượng tam giác', question: `Hai tàu xuất phát cùng lúc từ cảng $O$ theo hai hướng hợp góc $120^\\circ$ với vận tốc $${v1}$ km/h và $${v2}$ km/h. Sau 2 giờ, hai tàu cách nhau bao nhiêu km (làm tròn hàng phần mười)?`, answer: fmtNumVN(dist), explanation: `Quãng đường $${s1}$ km và $${s2}$ km $\\Rightarrow d = \\sqrt{${s1}^2+${s2}^2+${s1}\\cdot ${s2}} \\approx ${fmtNumVN(dist)}$ km.` };
+                }
+            ])());
+
+            p3.push(pickFresh('td_p3_3', [
+                () => ({ topic: 'Tọa độ Oxy', question: 'Cho $A(0; 2), B(5; 2)$. Tìm tổng các hoành độ điểm $M \\in Ox$ sao cho $\\triangle MAB$ vuông tại $M$.', answer: '5', explanation: '$-x(5-x)+4=0 \\Leftrightarrow x^2-5x+4=0 \\Rightarrow x_1+x_2 = 5$.' }),
+                () => ({ topic: 'Tọa độ Oxy', question: 'Cho $A(1; 3), B(7; 3)$. Tìm hoành độ điểm $M \\in Ox$ sao cho $\\triangle MAB$ vuông tại $M$.', answer: '4', explanation: '$(1-x)(7-x)+9=0 \\Leftrightarrow (x-4)^2=0 \\Leftrightarrow x=4$.' }),
+                () => {
+                    const ax = randInt(-2, 4), bx = ax + pick([2, 4, 6]);
+                    const mx = (ax + bx) / 2;
+                    return { topic: 'Tọa độ Oxy', question: `Cho $A(${ax}; 3)$ và $B(${bx}; 5)$. Tìm hoành độ điểm $M \\in Ox$ sao cho $|\\overrightarrow{MA} + \\overrightarrow{MB}|$ đạt giá trị nhỏ nhất.`, answer: String(mx), explanation: `$|\\overrightarrow{MA}+\\overrightarrow{MB}| = 2MI$ nhỏ nhất khi $M$ là hình chiếu của trung điểm $I(${mx}; 4)$ lên $Ox \\Rightarrow x_M = ${mx}$.` };
+                }
+            ])());
+
+            p3.push(pickFresh('td_p3_4', [
+                () => {
+                    const base = randInt(5, 14), step = pick([1, 2, 3]);
+                    const nums = [-2, -1, 0, 1, 2].map(o => base + o * step);
+                    const variance = 2 * step * step;
+                    return { topic: 'Thống kê', question: `Tính phương sai $s^2$ của mẫu số liệu: $${nums.join('; \\; ')}$.`, answer: String(variance), explanation: `$\\overline{x} = ${base} \\Rightarrow s^2 = \\dfrac{10\\cdot ${step}^2}{5} = ${variance}$.` };
+                },
+                () => {
+                    const s = pick([10, 20, 30]);
+                    return { topic: 'Vectơ', question: `Ba lực đồng quy $\\vec{F_1}, \\vec{F_2}, \\vec{F_3}$ nằm cân bằng, biết $|\\vec{F_1}| = ${s}\\text{ N}, |\\vec{F_2}| = ${s}\\text{ N}$ và $(\\vec{F_1}, \\vec{F_2}) = 120^\\circ$. Tính độ lớn $|\\vec{F_3}|$ (N).`, answer: String(s), explanation: `$|\\vec{F_3}| = |\\vec{F_1}+\\vec{F_2}| = \\sqrt{${s}^2+${s}^2+2\\cdot ${s}^2\\cos 120^\\circ} = ${s}$ N.` };
+                }
+            ])());
+
+            p3.forEach(item => { item.userInput = ['', '', '', '']; item.locked = false; item.isCorrect = false; });
+
+            // Phần IV: 3 câu Tự luận chọn ngẫu nhiên từ 4 chuyên đề, mỗi chuyên đề có 2 dạng khác nhau!
+            const essayTopicBuilders = [
+                // Chuyên đề 1: Tập hợp (2 dạng)
+                () => pickFresh('td_essay_set', [
+                    () => {
+                        const a = randInt(-4, -1), b = randInt(3, 6), c = randInt(0, 2), d = b + randInt(2, 4);
+                        const pairRe = (x, y) => new RegExp(`(?<!\\d)${String(x).replace('-', '[-−–]?')}[\\s;,.:|]{1,4}${y}(?!\\d)`);
+                        return {
+                            topic: 'Tập hợp',
+                            question: `Cho $A = [${a}; ${b})$ và $B = (${c}; ${d}]$. Tìm và biểu diễn trên trục số: $A \\cap B$, $A \\cup B$, $A \\setminus B$, $C_{\\mathbb{R}}B$.`,
+                            rubric: `1) A ∩ B = (${c}; ${b}) (0,25đ). 2) A ∪ B = [${a}; ${d}] (0,25đ). 3) A \\ B = [${a}; ${c}] (0,25đ). 4) C_R(B) = (-∞; ${c}] ∪ (${d}; +∞) (0,25đ).`,
+                            checkpoints: [
+                                { label: `$A \\cap B = (${c}; ${b})$`, pts: 0.25, passed: false, match: (t) => pairRe(c, b).test(t) },
+                                { label: `$A \\cup B = [${a}; ${d}]$`, pts: 0.25, passed: false, match: (t) => pairRe(a, d).test(t) },
+                                { label: `$A \\setminus B = [${a}; ${c}]$`, pts: 0.25, passed: false, match: (t) => pairRe(a, c).test(t) },
+                                { label: `$C_{\\mathbb{R}}B = (-\\infty; ${c}] \\cup (${d}; +\\infty)$`, pts: 0.25, passed: false, match: (t) => (t.includes('∞') || /oo|vc|vo cuc|cr|c_r/.test(t)) && t.includes(String(c)) && t.includes(String(d)) }
+                            ],
+                            solutionHtml: `<ul class="list-disc pl-5 space-y-1">
+                                <li>$A \\cap B = (${c}; ${b})$ (0,25đ)</li>
+                                <li>$A \\cup B = [${a}; ${d}]$ (0,25đ)</li>
+                                <li>$A \\setminus B = [${a}; ${c}]$ (0,25đ)</li>
+                                <li>$C_{\\mathbb{R}}B = (-\\infty; ${c}] \\cup (${d}; +\\infty)$ (0,25đ)</li>
+                            </ul>`
+                        };
+                    },
+                    () => {
+                        const k = pick([2, 3]);
+                        const maxM = 5 - k, minEmpty = -2 - k;
+                        return {
+                            topic: 'Tập hợp',
+                            question: `Cho $A = [-2; 5]$ và $B = (m - 1; m + ${k}]$. a) Tìm $A \\cap B$ khi $m = 3$. b) Tìm $m$ để $B \\subset A$. c) Tìm $m$ để $A \\cap B = \\emptyset$.`,
+                            rubric: `1) Khi m=3: B=(2; ${3 + k}] => A ∩ B = (2; 5] (0,25đ). 2) B ⊂ A <=> -1 ≤ m ≤ ${maxM} (0,5đ). 3) A ∩ B = ∅ <=> m < ${minEmpty} hoặc m ≥ 6 (0,25đ).`,
+                            checkpoints: [
+                                { label: `Khi $m = 3$: $B = (2; ${3 + k}] \\Rightarrow A \\cap B = (2; 5]$`, pts: 0.25, passed: false, match: (t) => /2[\s;,]{1,3}5/.test(t) },
+                                { label: `Lập hệ điều kiện $B \\subset A$: $m - 1 \\ge -2$ và $m + ${k} \\le 5$`, pts: 0.25, passed: false, match: (t) => /-?1/.test(t) && t.includes(String(maxM)) },
+                                { label: `Kết luận $-1 \\le m \\le ${maxM}$`, pts: 0.25, passed: false, match: (t) => new RegExp(`-1.*${maxM}`).test(t) },
+                                { label: `$A \\cap B = \\emptyset \\Leftrightarrow m < ${minEmpty}$ hoặc $m \\ge 6$`, pts: 0.25, passed: false, match: (t) => t.includes(String(Math.abs(minEmpty))) && t.includes('6') }
+                            ],
+                            solutionHtml: `<ul class="list-disc pl-5 space-y-1">
+                                <li>a) Với $m = 3$: $B = (2; ${3 + k}] \\Rightarrow A \\cap B = (2; 5]$ (0,25đ).</li>
+                                <li>b) $B \\subset A \\Leftrightarrow \\begin{cases} m - 1 \\ge -2 \\\\ m + ${k} \\le 5 \\end{cases} \\Leftrightarrow -1 \\le m \\le ${maxM}$ (0,5đ).</li>
+                                <li>c) $A \\cap B = \\emptyset \\Leftrightarrow m + ${k} < -2$ hoặc $m - 1 \\ge 5 \\Leftrightarrow m < ${minEmpty}$ hoặc $m \\ge 6$ (0,25đ).</li>
+                            </ul>`
+                        };
+                    }
+                ])(),
+
+                // Chuyên đề 2: Miền nghiệm (2 dạng)
+                () => pickFresh('td_essay_ineq', [
+                    () => {
+                        const c1 = pick([6, 8, 9]), c2 = pick([4, 5]);
+                        const yB = c1 - c2, fA = 2 * c2, fB = 2 * c2 + 5 * yB, fC = 5 * c1;
+                        return {
+                            topic: 'Miền nghiệm',
+                            question: `Biểu diễn miền nghiệm của hệ $\\begin{cases} x \\ge 0, y \\ge 0 \\\\ x + y \\le ${c1} \\\\ x \\le ${c2} \\end{cases}$ và tìm giá trị lớn nhất của $F(x; y) = 2x + 5y$.`,
+                            rubric: `1) Vẽ đúng miền tứ giác OABC với các đường bờ x=0, y=0, x+y=${c1}, x=${c2} (0,5đ). 2) Tọa độ 4 đỉnh O(0;0), A(${c2};0), B(${c2};${yB}), C(0;${c1}) (0,25đ). 3) Kết luận max F = ${fC} tại C(0;${c1}) (0,25đ).`,
+                            checkpoints: [
+                                { label: `Biểu diễn đúng miền nghiệm tứ giác $OABC$`, pts: 0.25, passed: false, match: (t) => /oabc|mien|nghiem|ox|oy/.test(t) || t.includes(`x+y=${c1}`) },
+                                { label: `Tọa độ các đỉnh $O(0;0), A(${c2};0), B(${c2};${yB}), C(0;${c1})$`, pts: 0.25, passed: false, match: (t) => new RegExp(`${c2}[\\s;,]{1,3}${yB}`).test(t) },
+                                { label: `Tính giá trị $F$ tại các đỉnh ($F(A)=${fA}, F(B)=${fB}$)`, pts: 0.25, passed: false, match: (t) => new RegExp(`\\b${fB}\\b`).test(t) || new RegExp(`\\b${fA}\\b`).test(t) },
+                                { label: `Kết luận $\\max F = ${fC}$ tại $C(0;${c1})$`, pts: 0.25, passed: false, match: (t) => new RegExp(`\\b${fC}\\b`).test(t) }
+                            ],
+                            solutionHtml: `<p>1) Miền nghiệm là tứ giác $OABC$ với $O(0;0), A(${c2};0), B(${c2};${yB}), C(0;${c1})$ (0,75đ).</p>
+                            <p>2) $F(0;0)=0, F(A)=${fA}, F(B)=${fB}, F(C)=${fC} \\Rightarrow \\max F = ${fC}$ (0,25đ).</p>`
+                        };
+                    },
+                    () => {
+                        const k = pick([1, 2]);
+                        const maxTotal = 10 * k, maxHours = 14 * k, xOpt = 4 * k, yOpt = 6 * k, maxProfit = 24 * k;
+                        return {
+                            topic: 'Miền nghiệm',
+                            question: `Một xưởng sản xuất tối đa $${maxTotal}$ sản phẩm gồm loại A và loại B trong tuần với tối đa $${maxHours}$ giờ công. Biết mỗi sản phẩm A cần 2 giờ công (lãi 3 triệu), mỗi sản phẩm B cần 1 giờ công (lãi 2 triệu). Lập hệ bất phương trình, biểu diễn miền nghiệm và tìm phương án để lãi lớn nhất.`,
+                            rubric: `1) Hệ x≥0, y≥0, x+y≤${maxTotal}, 2x+y≤${maxHours} và F=3x+2y (0,25đ). 2) Vẽ đúng miền tứ giác OABC (0,25đ). 3) Đỉnh O(0;0), A(${7 * k};0), B(${xOpt};${yOpt}), C(0;${maxTotal}) (0,25đ). 4) Kết luận lãi max = ${maxProfit} triệu khi làm ${xOpt} SP A và ${yOpt} SP B (0,25đ).`,
+                            checkpoints: [
+                                { label: `Lập đúng hệ $x+y \\le ${maxTotal}, 2x+y \\le ${maxHours}, x,y \\ge 0$ và $F = 3x + 2y$`, pts: 0.25, passed: false, match: (t) => t.includes(String(maxTotal)) && t.includes(String(maxHours)) },
+                                { label: `Biểu diễn đúng miền nghiệm tứ giác $OABC$`, pts: 0.25, passed: false, match: (t) => /oabc|mien|nghiem|ox|oy/.test(t) },
+                                { label: `Tìm đúng giao điểm $B(${xOpt}; ${yOpt})$ và các đỉnh`, pts: 0.25, passed: false, match: (t) => new RegExp(`${xOpt}[\\s;,]{1,3}${yOpt}`).test(t) },
+                                { label: `Kết luận lãi lớn nhất $${maxProfit}$ triệu tại $(${xOpt}; ${yOpt})$`, pts: 0.25, passed: false, match: (t) => new RegExp(`\\b${maxProfit}\\b`).test(t) }
+                            ],
+                            solutionHtml: `<p>1) Hệ: $x \\ge 0, y \\ge 0, x + y \\le ${maxTotal}, 2x + y \\le ${maxHours}$; hàm mục tiêu $F = 3x + 2y$ (0,25đ).</p>
+                            <p>2) Miền nghiệm là tứ giác $OABC$ với $O(0;0), A(${7 * k};0), B(${xOpt};${yOpt}), C(0;${maxTotal})$ (0,5đ).</p>
+                            <p>3) $F(A)=${21 * k}, F(B)=${maxProfit}, F(C)=${20 * k} \\Rightarrow$ lãi lớn nhất $${maxProfit}$ triệu khi làm $${xOpt}$ SP loại A và $${yOpt}$ SP loại B (0,25đ).</p>`
+                        };
+                    }
+                ])(),
+
+                // Chuyên đề 3: Giải tam giác (2 dạng)
+                () => pickFresh('td_essay_tri', [
+                    () => {
+                        const s = pick([
+                            { b: 8, c: 5, A: 60, a: 7, a2: 49, S: '10\\sqrt{3}', sCoeff: 10, sDec: /17[.,]3/, R: '\\dfrac{7\\sqrt{3}}{3}', rNum: 7, rDec: /4[.,]0/, ha: '\\dfrac{20\\sqrt{3}}{7}', haNum: 20, haDen: 7, haDec: /4[.,]9/ },
+                            { b: 10, c: 6, A: 120, a: 14, a2: 196, S: '15\\sqrt{3}', sCoeff: 15, sDec: /25[.,]9|26[.,]0/, R: '\\dfrac{14\\sqrt{3}}{3}', rNum: 14, rDec: /8[.,]0|8[.,]1/, ha: '\\dfrac{15\\sqrt{3}}{7}', haNum: 15, haDen: 7, haDec: /3[.,]7/ },
+                            { b: 8, c: 7, A: 120, a: 13, a2: 169, S: '14\\sqrt{3}', sCoeff: 14, sDec: /24[.,]2/, R: '\\dfrac{13\\sqrt{3}}{3}', rNum: 13, rDec: /7[.,]5/, ha: '\\dfrac{28\\sqrt{3}}{13}', haNum: 28, haDen: 13, haDec: /3[.,]7/ }
+                        ]);
+                        return {
+                            topic: 'Giải tam giác',
+                            question: `Cho tam giác $ABC$ có $AC = ${s.b}, AB = ${s.c}, \\widehat{A} = ${s.A}^\\circ$. Tính cạnh $BC$, diện tích $S$, đường cao $h_a$ và bán kính ngoại tiếp $R$.`,
+                            rubric: `1) BC = ${s.a} (0,25đ). 2) S = ${s.S} (0,25đ). 3) h_a = ${s.ha} (0,25đ). 4) R = ${s.R} (0,25đ).`,
+                            checkpoints: [
+                                { label: `Cạnh $a = BC = ${s.a}$`, pts: 0.25, passed: false, match: (t) => new RegExp(`\\b${s.a}\\b|\\b${s.a2}\\b`).test(t) },
+                                { label: `Diện tích $S = ${s.S}$`, pts: 0.25, passed: false, match: (t) => s.sDec.test(t) || (new RegExp(`\\b${s.sCoeff}\\b`).test(t) && /3|sqrt|v3|√/.test(t)) },
+                                { label: `Đường cao $h_a = ${s.ha}$`, pts: 0.25, passed: false, match: (t) => s.haDec.test(t) || (new RegExp(`\\b${s.haNum}\\b`).test(t) && new RegExp(`\\b${s.haDen}\\b`).test(t)) },
+                                { label: `Bán kính ngoại tiếp $R = ${s.R}$`, pts: 0.25, passed: false, match: (t) => s.rDec.test(t) || (/r\s*=/.test(t) && new RegExp(`\\b${s.rNum}\\b`).test(t)) }
+                            ],
+                            solutionHtml: `<ul class="list-disc pl-5 space-y-1">
+                                <li>$a = BC = ${s.a}$ (0,25đ)</li>
+                                <li>$S = \\dfrac{1}{2}bc\\sin A = ${s.S}$ (0,25đ)</li>
+                                <li>$h_a = \\dfrac{2S}{a} = ${s.ha}$ (0,25đ)</li>
+                                <li>$R = \\dfrac{a}{2\\sin A} = ${s.R}$ (0,25đ)</li>
+                            </ul>`
+                        };
+                    },
+                    () => {
+                        const s = pick([
+                            { a: 13, b: 14, c: 15, p: 21, S: 84, r: '4', cosStr: '\\dfrac{3}{5}', cosRe: /3\s*\/\s*5|0[.,]6/, maStr: '\\dfrac{\\sqrt{673}}{2}', maRe: /673|12[.,]9|13[.,]0/ },
+                            { a: 14, b: 13, c: 15, p: 21, S: 84, r: '4', cosStr: '\\dfrac{33}{65}', cosRe: /33\s*\/\s*65|0[.,]5/, maStr: '2\\sqrt{37}', maRe: /37|148|12[.,]1|12[.,]2/ },
+                            { a: 10, b: 17, c: 21, p: 24, S: 84, r: '3{,}5', cosStr: '\\dfrac{15}{17}', cosRe: /15\s*\/\s*17|0[.,]88/, maStr: '2\\sqrt{85}', maRe: /85|340|18[.,]4/ }
+                        ]);
+                        return {
+                            topic: 'Giải tam giác',
+                            question: `Cho tam giác $ABC$ có ba cạnh $a = ${s.a}, b = ${s.b}, c = ${s.c}$. Tính $\\cos A$, diện tích $S$, bán kính đường tròn nội tiếp $r$ và độ dài trung tuyến $m_a$.`,
+                            rubric: `1) cos A = ${s.cosStr} (0,25đ). 2) S = ${s.S} (0,25đ). 3) r = ${s.r} (0,25đ). 4) m_a = ${s.maStr} (0,25đ).`,
+                            checkpoints: [
+                                { label: `$\\cos A = ${s.cosStr}$`, pts: 0.25, passed: false, match: (t) => s.cosRe.test(t) },
+                                { label: `Diện tích $S = ${s.S}$ (Heron với $p = ${s.p}$)`, pts: 0.25, passed: false, match: (t) => new RegExp(`\\b${s.S}\\b`).test(t) },
+                                { label: `Bán kính nội tiếp $r = ${s.r}$`, pts: 0.25, passed: false, match: (t) => new RegExp(s.r.replace('{,}', '[.,]')).test(t) },
+                                { label: `Độ dài trung tuyến $m_a = ${s.maStr}$`, pts: 0.25, passed: false, match: (t) => s.maRe.test(t) }
+                            ],
+                            solutionHtml: `<ul class="list-disc pl-5 space-y-1">
+                                <li>$\\cos A = \\dfrac{b^2+c^2-a^2}{2bc} = ${s.cosStr}$ (0,25đ)</li>
+                                <li>$p = ${s.p} \\Rightarrow S = \\sqrt{p(p-a)(p-b)(p-c)} = ${s.S}$ (0,25đ)</li>
+                                <li>$r = \\dfrac{S}{p} = ${s.r}$ (0,25đ)</li>
+                                <li>$m_a = \\sqrt{\\dfrac{2(b^2+c^2)-a^2}{4}} = ${s.maStr}$ (0,25đ)</li>
+                            </ul>`
+                        };
+                    }
+                ])(),
+
+                // Chuyên đề 4: Vectơ & Tọa độ (2 dạng)
+                () => pickFresh('td_essay_vec', [
+                    () => {
+                        const dx = randInt(-2, 3), dy = randInt(-2, 3);
+                        const A = [1 + dx, 2 + dy], B = [-2 + dx, 6 + dy], C = [4 + dx, 6 + dy], D = [7 + dx, 2 + dy];
+                        return {
+                            topic: 'Vectơ & Tọa độ',
+                            question: `Trong $Oxy$, cho $A(${A[0]}; ${A[1]}), B(${B[0]}; ${B[1]}), C(${C[0]}; ${C[1]})$. a) Tính $AB, AC$ và $\\cos\\widehat{BAC}$. b) Tìm $D$ để $ABCD$ là hình bình hành.`,
+                            rubric: `1) AB = (-3;4) => AB=5, AC = (3;4) => AC=5 (0,25đ). 2) cos(BAC) = 7/25 (0,25đ). 3) AB = DC (0,25đ). 4) D(${D[0]}; ${D[1]}) (0,25đ).`,
+                            checkpoints: [
+                                { label: `Tính đúng $AB = 5$ và $AC = 5$`, pts: 0.25, passed: false, match: (t) => /\b5\b/.test(t) && (/3[\s;,]{1,3}4/.test(t) || /\b25\b/.test(t)) },
+                                { label: `Tính đúng $\\cos\\widehat{BAC} = \\dfrac{7}{25}$`, pts: 0.25, passed: false, match: (t) => /7\s*\/\s*25|0[.,]28/.test(t) || (/\b7\b/.test(t) && /\b25\b/.test(t)) },
+                                { label: `Lập đúng điều kiện $\\overrightarrow{AB} = \\overrightarrow{DC}$`, pts: 0.25, passed: false, match: (t) => /dc|bc|ad/.test(t) || new RegExp(`\\b${D[0]}\\b`).test(t) },
+                                { label: `Tìm đúng $D(${D[0]}; ${D[1]})$`, pts: 0.25, passed: false, match: (t) => new RegExp(`(?<!\\d)${D[0]}[\\s;,]{1,3}${D[1]}(?!\\d)`).test(t) }
+                            ],
+                            solutionHtml: `<p>a) $\\overrightarrow{AB}=(-3;4) \\Rightarrow AB=5$; $\\overrightarrow{AC}=(3;4) \\Rightarrow AC=5$ (0,25đ). $\\cos\\widehat{BAC} = \\dfrac{-9+16}{25} = \\dfrac{7}{25}$ (0,25đ).</p>
+                            <p>b) $\\overrightarrow{AB} = \\overrightarrow{DC} \\Rightarrow D(${D[0]}; ${D[1]})$ (0,5đ).</p>`
+                        };
+                    },
+                    () => {
+                        const k = pick([1, 2]), x0 = randInt(-2, 2), y0 = randInt(-2, 2);
+                        const A = [x0, y0], B = [x0 + 3 * k, y0 + 3 * k], C = [x0 - 3 * k, y0 + 3 * k];
+                        const S = 9 * k * k, G = [x0, y0 + 2 * k], E = [x0 + 9 * k, y0 + 3 * k];
+                        return {
+                            topic: 'Vectơ & Tọa độ',
+                            question: `Trong $Oxy$, cho $A(${A[0]}; ${A[1]}), B(${B[0]}; ${B[1]}), C(${C[0]}; ${C[1]})$. a) Chứng minh $\\triangle ABC$ vuông tại $A$ và tính diện tích. b) Tìm tọa độ trọng tâm $G$ của $\\triangle ABC$ và điểm $E$ sao cho $\\overrightarrow{AE} = 2\\overrightarrow{AB} - \\overrightarrow{AC}$.`,
+                            rubric: `1) AB=(${3 * k};${3 * k}), AC=(${-3 * k};${3 * k}), AB·AC=0 => vuông tại A (0,25đ). 2) S = ${S} (0,25đ). 3) G(${G[0]}; ${G[1]}) (0,25đ). 4) E(${E[0]}; ${E[1]}) (0,25đ).`,
+                            checkpoints: [
+                                { label: `Chứng minh $\\overrightarrow{AB}\\cdot\\overrightarrow{AC} = 0 \\Rightarrow$ vuông tại $A$`, pts: 0.25, passed: false, match: (t) => /vuong|0/.test(t) && t.includes(String(3 * k)) },
+                                { label: `Tính đúng diện tích $S = ${S}$`, pts: 0.25, passed: false, match: (t) => new RegExp(`\\b${S}\\b`).test(t) },
+                                { label: `Tìm đúng trọng tâm $G(${G[0]}; ${G[1]})$`, pts: 0.25, passed: false, match: (t) => new RegExp(`(?<!\\d)${String(G[0]).replace('-', '[-−]?')}[\\s;,]{1,3}${String(G[1]).replace('-', '[-−]?')}(?!\\d)`).test(t) },
+                                { label: `Tìm đúng điểm $E(${E[0]}; ${E[1]})$`, pts: 0.25, passed: false, match: (t) => new RegExp(`(?<!\\d)${String(E[0]).replace('-', '[-−]?')}[\\s;,]{1,3}${String(E[1]).replace('-', '[-−]?')}(?!\\d)`).test(t) }
+                            ],
+                            solutionHtml: `<p>a) $\\overrightarrow{AB}=(${3 * k};${3 * k}), \\overrightarrow{AC}=(${-3 * k};${3 * k}) \\Rightarrow \\overrightarrow{AB}\\cdot\\overrightarrow{AC}=0 \\Rightarrow$ vuông tại $A$ (0,25đ). $AB=AC=${3 * k}\\sqrt{2} \\Rightarrow S = ${S}$ (0,25đ).</p>
+                            <p>b) $G(${G[0]}; ${G[1]})$ (0,25đ). $\\overrightarrow{AE} = (${9 * k}; ${3 * k}) \\Rightarrow E(${E[0]}; ${E[1]})$ (0,25đ).</p>`
+                        };
+                    }
+                ])()
             ];
 
-            const p4 = shuffle(essayPool).slice(0, 3).map((e, idx) => ({
-                ...e, index: idx, images: [], aiGraded: false, aiLoading: false, aiError: null,
+            const p4 = shuffle(essayTopicBuilders).slice(0, 3).map((buildFn, idx) => ({
+                ...buildFn(), index: idx, images: [], aiGraded: false, aiLoading: false, aiError: null,
                 gradedBy: '', aiRecognizedText: '', aiScore: null, aiFeedback: ''
             }));
 
@@ -2652,6 +3377,16 @@ Yêu cầu chấm công bằng, nghiêm túc:
             document.getElementById('view-exam').classList.remove('hidden');
             renderExamQuestions();
             window.scrollTo({ top: 0, behavior: 'smooth' });
+        };
+
+        window.startNewExamForCurrentStudent = function() {
+            const student = currentExam?.student || 'Bình Văn';
+            window.startExamFor(student);
+        };
+
+        window.returnHomeFromResult = function() {
+            const student = currentExam ? currentExam.student : null;
+            window.goHome(student);
         };
 
         window.confirmExitExam = function() {
