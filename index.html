@@ -1387,10 +1387,17 @@
             const essayPool = [
                 (() => {
                     const a = randInt(-4, -1), b = randInt(3, 6), c = randInt(0, 2), d = b + randInt(2, 4);
+                    const pairRe = (x, y) => new RegExp(`(?<!\\d)${String(x).replace('-', '[-−–]?')}[\\s;,.:|]{1,4}${y}(?!\\d)`);
                     return {
                         topic: 'Tập hợp',
                         question: `Cho $A = [${a}; ${b})$ và $B = (${c}; ${d}]$. Tìm và biểu diễn trên trục số: $A \\cap B$, $A \\cup B$, $A \\setminus B$, $C_{\\mathbb{R}}B$.`,
                         rubric: `1) A ∩ B = (${c}; ${b}) (0,25đ). 2) A ∪ B = [${a}; ${d}] (0,25đ). 3) A \\ B = [${a}; ${c}] (0,25đ). 4) C_R(B) = (-∞; ${c}] ∪ (${d}; +∞) (0,25đ).`,
+                        checkpoints: [
+                            { label: `$A \\cap B = (${c}; ${b})$`, pts: 0.25, passed: false, match: (t) => pairRe(c, b).test(t) },
+                            { label: `$A \\cup B = [${a}; ${d}]$`, pts: 0.25, passed: false, match: (t) => pairRe(a, d).test(t) },
+                            { label: `$A \\setminus B = [${a}; ${c}]$`, pts: 0.25, passed: false, match: (t) => pairRe(a, c).test(t) },
+                            { label: `$C_{\\mathbb{R}}B = (-\\infty; ${c}] \\cup (${d}; +\\infty)$`, pts: 0.25, passed: false, match: (t) => (t.includes('∞') || /oo|vc|vo cuc|cr|c_r/.test(t)) && t.includes(String(c)) && t.includes(String(d)) }
+                        ],
                         solutionHtml: `<ul class="list-disc pl-5 space-y-1">
                             <li>$A \\cap B = (${c}; ${b})$ (0,25đ)</li>
                             <li>$A \\cup B = [${a}; ${d}]$ (0,25đ)</li>
@@ -1401,23 +1408,36 @@
                 })(),
                 (() => {
                     const c1 = pick([6, 8]), c2 = pick([4, 5]);
+                    const yB = c1 - c2, fA = 2 * c2, fB = 2 * c2 + 5 * yB, fC = 5 * c1;
                     return {
                         topic: 'Miền nghiệm',
                         question: `Biểu diễn miền nghiệm của hệ $\\begin{cases} x \\ge 0, y \\ge 0 \\\\ x + y \\le ${c1} \\\\ x \\le ${c2} \\end{cases}$ và tìm giá trị lớn nhất của $F(x; y) = 2x + 5y$.`,
-                        rubric: `1) Vẽ đúng miền tứ giác OABC với các đường bờ x=0, y=0, x+y=${c1}, x=${c2} (0,5đ). 2) Tọa độ 4 đỉnh O(0;0), A(${c2};0), B(${c2};${c1 - c2}), C(0;${c1}) (0,25đ). 3) Kết luận max F = ${5 * c1} tại C(0;${c1}) (0,25đ).`,
-                        solutionHtml: `<p>1) Miền nghiệm là tứ giác $OABC$ (kể cả bờ) với $O(0;0), A(${c2};0), B(${c2};${c1 - c2}), C(0;${c1})$ (0,75đ).</p>
-                        <p>2) Tính tại các đỉnh: $F(0;0)=0, F(A)=${2 * c2}, F(B)=${2 * c2 + 5 * (c1 - c2)}, F(C)=${5 * c1} \\Rightarrow \\max F = ${5 * c1}$ (0,25đ).</p>`
+                        rubric: `1) Vẽ đúng miền tứ giác OABC với các đường bờ x=0, y=0, x+y=${c1}, x=${c2} (0,5đ). 2) Tọa độ 4 đỉnh O(0;0), A(${c2};0), B(${c2};${yB}), C(0;${c1}) (0,25đ). 3) Kết luận max F = ${fC} tại C(0;${c1}) (0,25đ).`,
+                        checkpoints: [
+                            { label: `Biểu diễn đúng miền nghiệm tứ giác $OABC$`, pts: 0.25, passed: false, match: (t) => /oabc|mien|nghiem|ox|oy/.test(t) || (t.includes(`x+y=${c1}`) || t.includes(`x=${c2}`)) },
+                            { label: `Tọa độ các đỉnh $O(0;0), A(${c2};0), B(${c2};${yB}), C(0;${c1})$`, pts: 0.25, passed: false, match: (t) => new RegExp(`${c2}[\\s;,]{1,3}${yB}`).test(t) || (new RegExp(`${c2}[\\s;,]{1,3}0`).test(t) && new RegExp(`0[\\s;,]{1,3}${c1}`).test(t)) },
+                            { label: `Tính giá trị $F$ tại các đỉnh ($F(A)=${fA}, F(B)=${fB}$)`, pts: 0.25, passed: false, match: (t) => new RegExp(`\\b${fB}\\b`).test(t) || new RegExp(`\\b${fA}\\b`).test(t) },
+                            { label: `Kết luận $\\max F = ${fC}$ tại $C(0;${c1})$`, pts: 0.25, passed: false, match: (t) => new RegExp(`\\b${fC}\\b`).test(t) }
+                        ],
+                        solutionHtml: `<p>1) Miền nghiệm là tứ giác $OABC$ (kể cả bờ) với $O(0;0), A(${c2};0), B(${c2};${yB}), C(0;${c1})$ (0,75đ).</p>
+                        <p>2) Tính tại các đỉnh: $F(0;0)=0, F(A)=${fA}, F(B)=${fB}, F(C)=${fC} \\Rightarrow \\max F = ${fC}$ (0,25đ).</p>`
                     };
                 })(),
                 (() => {
                     const s = pick([
-                        { b: 8, c: 5, A: 60, a: 7, S: '10\\sqrt{3}', R: '\\dfrac{7\\sqrt{3}}{3}', ha: '\\dfrac{20\\sqrt{3}}{7}' },
-                        { b: 10, c: 6, A: 120, a: 14, S: '15\\sqrt{3}', R: '\\dfrac{14\\sqrt{3}}{3}', ha: '\\dfrac{15\\sqrt{3}}{7}' }
+                        { b: 8, c: 5, A: 60, a: 7, a2: 49, S: '10\\sqrt{3}', sCoeff: 10, sDec: /17[.,]3/, R: '\\dfrac{7\\sqrt{3}}{3}', rNum: 7, rDec: /4[.,]0/, ha: '\\dfrac{20\\sqrt{3}}{7}', haNum: 20, haDen: 7, haDec: /4[.,]9/ },
+                        { b: 10, c: 6, A: 120, a: 14, a2: 196, S: '15\\sqrt{3}', sCoeff: 15, sDec: /25[.,]9|26[.,]0/, R: '\\dfrac{14\\sqrt{3}}{3}', rNum: 14, rDec: /8[.,]0|8[.,]1/, ha: '\\dfrac{15\\sqrt{3}}{7}', haNum: 15, haDen: 7, haDec: /3[.,]7/ }
                     ]);
                     return {
                         topic: 'Giải tam giác',
                         question: `Cho tam giác $ABC$ có $AC = ${s.b}, AB = ${s.c}, \\widehat{A} = ${s.A}^\\circ$. Tính cạnh $BC$, diện tích $S$, đường cao $h_a$ và bán kính ngoại tiếp $R$.`,
                         rubric: `1) BC = ${s.a} (0,25đ). 2) S = ${s.S} (0,25đ). 3) h_a = ${s.ha} (0,25đ). 4) R = ${s.R} (0,25đ).`,
+                        checkpoints: [
+                            { label: `Cạnh $a = BC = ${s.a}$`, pts: 0.25, passed: false, match: (t) => new RegExp(`\\b${s.a}\\b|\\b${s.a2}\\b`).test(t) },
+                            { label: `Diện tích $S = ${s.S}$`, pts: 0.25, passed: false, match: (t) => s.sDec.test(t) || (new RegExp(`\\b${s.sCoeff}\\b`).test(t) && /3|sqrt|v3|√/.test(t)) },
+                            { label: `Đường cao $h_a = ${s.ha}$`, pts: 0.25, passed: false, match: (t) => s.haDec.test(t) || (new RegExp(`\\b${s.haNum}\\b`).test(t) && new RegExp(`\\b${s.haDen}\\b`).test(t)) },
+                            { label: `Bán kính ngoại tiếp $R = ${s.R}$`, pts: 0.25, passed: false, match: (t) => s.rDec.test(t) || (/r\s*=/.test(t) && new RegExp(`\\b${s.rNum}\\b`).test(t)) }
+                        ],
                         solutionHtml: `<ul class="list-disc pl-5 space-y-1">
                             <li>$a = BC = ${s.a}$ (0,25đ)</li>
                             <li>$S = \\dfrac{1}{2}bc\\sin A = ${s.S}$ (0,25đ)</li>
@@ -1433,6 +1453,12 @@
                         topic: 'Vectơ & Tọa độ',
                         question: `Trong $Oxy$, cho $A(${A[0]}; ${A[1]}), B(${B[0]}; ${B[1]}), C(${C[0]}; ${C[1]})$. a) Tính $AB, AC$ và $\\cos\\widehat{BAC}$. b) Tìm $D$ để $ABCD$ là hình bình hành.`,
                         rubric: `1) AB = (-3;4) => AB=5, AC = (3;4) => AC=5 (0,25đ). 2) cos(BAC) = 7/25 (0,25đ). 3) AB = DC => D(${D[0]}; ${D[1]}) (0,5đ).`,
+                        checkpoints: [
+                            { label: `Tính đúng $AB = 5$ và $AC = 5$`, pts: 0.25, passed: false, match: (t) => /\b5\b/.test(t) && (/3[\s;,]{1,3}4/.test(t) || /\b25\b/.test(t)) },
+                            { label: `Tính đúng $\\cos\\widehat{BAC} = \\dfrac{7}{25}$`, pts: 0.25, passed: false, match: (t) => /7\s*\/\s*25|0[.,]28/.test(t) || (/\b7\b/.test(t) && /\b25\b/.test(t)) },
+                            { label: `Lập đúng điều kiện $\\overrightarrow{AB} = \\overrightarrow{DC}$`, pts: 0.25, passed: false, match: (t) => /dc|bc|ad/.test(t) || new RegExp(`\\b${D[0]}\\b`).test(t) },
+                            { label: `Tìm đúng $D(${D[0]}; ${D[1]})$`, pts: 0.25, passed: false, match: (t) => new RegExp(`(?<!\\d)${D[0]}[\\s;,]{1,3}${D[1]}(?!\\d)`).test(t) }
+                        ],
                         solutionHtml: `<p>a) $\\overrightarrow{AB}=(-3;4) \\Rightarrow AB=5$; $\\overrightarrow{AC}=(3;4) \\Rightarrow AC=5$ (0,25đ). $\\cos\\widehat{BAC} = \\dfrac{-9+16}{25} = \\dfrac{7}{25}$ (0,25đ).</p>
                         <p>b) $\\overrightarrow{AB} = \\overrightarrow{DC} \\Rightarrow D(${D[0]}; ${D[1]})$ (0,5đ).</p>`
                     };
@@ -1440,8 +1466,8 @@
             ];
 
             const p4 = shuffle(essayPool).slice(0, 3).map((e, idx) => ({
-                ...e, index: idx, images: [], aiGraded: false, aiLoading: false, aiError: null, aiAuthError: false,
-                aiRecognizedText: '', aiScore: null, aiFeedback: ''
+                ...e, index: idx, images: [], aiGraded: false, aiLoading: false, aiError: null,
+                gradedBy: '', aiRecognizedText: '', aiScore: null, aiFeedback: ''
             }));
 
             return {
@@ -1802,33 +1828,39 @@
 
                 let fb = '';
                 if (q.aiLoading) {
-                    fb = `<div class="mt-3 text-xs font-semibold text-violet-600"><i class="fa-solid fa-spinner fa-spin mr-1.5"></i>Đang chấm...</div>`;
-                } else if (q.aiError) {
-                    const keyInputHtml = q.aiAuthError
-                        ? `<div class="flex flex-wrap items-center gap-2">
-                                <input type="password" id="gemini-key-input-${idx}" value="${escapeHtml(getSavedCustomApiKey())}" placeholder="Dán Gemini API Key..."
-                                    class="flex-1 min-w-[180px] px-3 py-1.5 rounded-lg border border-amber-300 bg-white text-xs text-slate-800 focus:outline-none focus:border-violet-500">
-                                <button type="button" onclick="saveKeyAndRetryEssays(${idx})" class="px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white font-semibold text-xs">Lưu Key &amp; Chấm lại</button>
-                                ${getSavedCustomApiKey() ? `<button type="button" onclick="clearSavedGeminiKey(${idx})" class="px-2.5 py-1.5 rounded-lg bg-white border border-slate-300 text-slate-600 text-xs">Xóa Key</button>` : ''}
+                    fb = `<div class="mt-3 text-xs font-semibold text-violet-600"><i class="fa-solid fa-spinner fa-spin mr-1.5"></i>Đang phân tích ảnh &amp; chấm điểm...</div>`;
+                } else if (q.aiGraded) {
+                    const isLocal = q.gradedBy === 'ocr';
+                    const checklistHtml = (isLocal && Array.isArray(q.checkpoints) && !isReviewMode)
+                        ? `<div class="pt-2 border-t border-violet-200/70 space-y-1.5">
+                                <div class="text-[11px] font-semibold text-violet-700">Đối chiếu từng ý barem (bấm để chỉnh nếu chữ viết tay khó nhận diện):</div>
+                                ${q.checkpoints.map((cp, cIdx) => `
+                                    <button type="button" onclick="toggleEssayCheckpoint(${idx}, ${cIdx})"
+                                        class="w-full text-left px-2.5 py-1.5 rounded-lg border text-xs flex items-center justify-between gap-2 transition ${cp.passed ? 'bg-emerald-50 border-emerald-300 text-emerald-900' : 'bg-white border-slate-200 text-slate-600 hover:border-violet-300'}">
+                                        <span class="flex items-center gap-2">
+                                            <i class="fa-solid ${cp.passed ? 'fa-square-check text-emerald-600' : 'fa-regular fa-square text-slate-400'}"></i>
+                                            <span>${cp.label}</span>
+                                        </span>
+                                        <span class="font-bold shrink-0">+${cp.pts.toFixed(2)}đ</span>
+                                    </button>`).join('')}
                            </div>`
                         : '';
-                    fb = `<div class="mt-3 p-3.5 rounded-xl bg-amber-50 border border-amber-200 text-xs sm:text-sm space-y-2.5">
-                            <div class="font-bold text-amber-900">Lỗi chấm AI: ${escapeHtml(q.aiError)}</div>
-                            ${keyInputHtml}
-                            <div class="flex flex-wrap items-center gap-1.5">
-                                <button type="button" onclick="retryGradeSingleEssay(${idx})" class="px-3 py-1.5 rounded-lg bg-violet-600 text-white font-semibold text-xs">Chấm lại</button>
-                                ${[0, 0.25, 0.5, 0.75, 1].map(sc => `<button type="button" onclick="manualGradeEssay(${idx}, ${sc})" class="px-2.5 py-1.5 rounded-lg bg-white border border-slate-300 text-xs font-bold">${sc.toFixed(2)}đ</button>`).join('')}
-                            </div>
-                            <div class="pt-2 border-t border-amber-200 text-slate-700">${q.solutionHtml}</div>
-                          </div>`;
-                } else if (q.aiGraded) {
+
+                    const badgeTxt = q.gradedBy === 'gemini' ? 'Gemini AI' : 'Chấm tự động';
                     fb = `<div class="mt-3 space-y-2.5">
-                            <div class="p-3.5 rounded-xl bg-violet-50 text-xs sm:text-sm space-y-1.5">
-                                <div class="font-bold text-violet-900">Điểm: ${Number(q.aiScore || 0).toFixed(2)} / 1,00đ</div>
-                                ${q.aiRecognizedText ? `<div class="text-xs text-slate-600"><b>AI đọc được:</b> ${escapeHtml(q.aiRecognizedText)}</div>` : ''}
+                            <div class="p-3.5 rounded-xl bg-violet-50 border border-violet-100 text-xs sm:text-sm space-y-2">
+                                <div class="flex flex-wrap items-center justify-between gap-2">
+                                    <div class="font-bold text-violet-900">Điểm: ${Number(q.aiScore || 0).toFixed(2)} / 1,00đ</div>
+                                    <div class="flex items-center gap-1.5">
+                                        <span class="px-2 py-0.5 rounded-md bg-white text-violet-700 border border-violet-200 text-[11px] font-semibold">${badgeTxt}</span>
+                                        ${!isReviewMode ? `<button type="button" onclick="retryGradeSingleEssay(${idx})" class="px-2 py-0.5 rounded-md bg-white hover:bg-violet-100 text-slate-600 border border-slate-200 text-[11px] font-semibold" title="Chấm lại"><i class="fa-solid fa-rotate-right"></i></button>` : ''}
+                                    </div>
+                                </div>
+                                ${q.aiRecognizedText ? `<div class="text-xs text-slate-600"><b>Nội dung nhận diện:</b> ${escapeHtml(q.aiRecognizedText)}</div>` : ''}
                                 <div class="text-slate-800">${escapeHtml(q.aiFeedback || '')}</div>
+                                ${checklistHtml}
                             </div>
-                            <div class="p-3.5 rounded-xl bg-emerald-50 text-xs sm:text-sm text-slate-800">
+                            <div class="p-3.5 rounded-xl bg-emerald-50 border border-emerald-100 text-xs sm:text-sm text-slate-800">
                                 <div class="font-bold text-emerald-800 mb-1">Đáp án chi tiết:</div>
                                 ${q.solutionHtml}
                             </div>
@@ -1855,7 +1887,10 @@
 
             return `
                 <section id="section-part-4" class="space-y-3">
-                    <h2 class="text-base font-bold text-slate-900">Phần IV. Tự luận (3đ)</h2>
+                    <div class="flex items-center justify-between gap-2">
+                        <h2 class="text-base font-bold text-slate-900">Phần IV. Tự luận (3đ)</h2>
+                        ${!isReviewMode ? `<button type="button" onclick="openGeminiKeyModal()" class="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-600 text-xs font-semibold transition inline-flex items-center gap-1.5"><i class="fa-solid fa-key text-[10px]"></i><span>${getSavedCustomApiKey() ? 'API Key ✓' : 'API Key'}</span></button>` : ''}
+                    </div>
                     ${cards}
                     ${gradeBtn}
                 </section>`;
@@ -1991,19 +2026,78 @@
         };
 
         const GEMINI_KEY_STORAGE = 'toan10_gemini_api_key';
+        let geminiForbiddenInEnv = false;
+        let tesseractLoadPromise = null;
 
         function getSavedCustomApiKey() {
             try { return (localStorage.getItem(GEMINI_KEY_STORAGE) || '').trim(); } catch (e) { return ''; }
         }
 
-        async function fetchGeminiModel(model, payload, maxRetries = 2) {
+        function loadTesseractLib() {
+            if (window.Tesseract) return Promise.resolve(window.Tesseract);
+            if (tesseractLoadPromise) return tesseractLoadPromise;
+            tesseractLoadPromise = new Promise((resolve, reject) => {
+                const script = document.createElement('script');
+                script.src = 'https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js';
+                script.async = true;
+                script.onload = () => window.Tesseract ? resolve(window.Tesseract) : reject(new Error('Tesseract unavailable'));
+                script.onerror = () => reject(new Error('Không tải được bộ OCR'));
+                document.head.appendChild(script);
+            });
+            return tesseractLoadPromise;
+        }
+
+        function analyzeAndEnhanceImage(dataUrl) {
+            return new Promise((resolve) => {
+                const img = new Image();
+                img.onerror = () => resolve({ hasContent: false, canvas: null });
+                img.onload = () => {
+                    const maxW = 1200;
+                    let w = img.width, h = img.height;
+                    if (w > maxW) { h = Math.round(h * (maxW / w)); w = maxW; }
+                    const canvas = document.createElement('canvas');
+                    canvas.width = w; canvas.height = h;
+                    const ctx = canvas.getContext('2d', { willReadFrequently: true });
+                    ctx.drawImage(img, 0, 0, w, h);
+
+                    const imgData = ctx.getImageData(0, 0, w, h);
+                    const d = imgData.data;
+                    let sum = 0;
+                    const totalPixels = w * h;
+                    for (let i = 0; i < d.length; i += 4) {
+                        const gray = 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2];
+                        sum += gray;
+                    }
+                    const mean = sum / totalPixels;
+                    const threshold = Math.max(40, Math.min(220, mean - 22));
+                    let darkCount = 0;
+
+                    for (let i = 0; i < d.length; i += 4) {
+                        const gray = 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2];
+                        const isInk = gray < threshold;
+                        if (isInk) darkCount++;
+                        const enhanced = isInk ? 0 : 255;
+                        d[i] = d[i + 1] = d[i + 2] = enhanced;
+                    }
+                    ctx.putImageData(imgData, 0, 0);
+                    const inkRatio = darkCount / totalPixels;
+                    resolve({ hasContent: inkRatio >= 0.0015 && inkRatio <= 0.85, canvas });
+                };
+                img.src = dataUrl;
+            });
+        }
+
+        async function callGeminiVisionAPI(payload) {
+            const customKey = getSavedCustomApiKey();
             const apiKey = "";
-            const activeKey = getSavedCustomApiKey() || apiKey;
-            const apiUrl = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${activeKey}`;
+            const apiUrl = customKey
+                ? `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${customKey}`
+                : `https://generativelanguage.googleapis.com/v1beta/models/gemini-3-flash-preview:generateContent?key=${apiKey}`;
+
             let delay = 1000;
             let lastErr = null;
 
-            for (let attempt = 0; attempt < maxRetries; attempt++) {
+            for (let attempt = 0; attempt < 2; attempt++) {
                 try {
                     const res = await fetch(apiUrl, {
                         method: 'POST',
@@ -2012,20 +2106,16 @@
                     });
                     if (res.ok) return await res.json();
                     const txt = await res.text();
-                    const err = new Error(`HTTP ${res.status}: ${txt.slice(0, 140)}`);
+                    const err = new Error(`HTTP ${res.status}: ${txt.slice(0, 120)}`);
                     err.status = res.status;
                     if (res.status === 429 || res.status >= 500) {
                         lastErr = err;
-                        if (attempt < maxRetries - 1) {
-                            await new Promise(r => setTimeout(r, delay));
-                            delay *= 2;
-                            continue;
-                        }
+                        if (attempt === 0) { await new Promise(r => setTimeout(r, delay)); delay *= 2; continue; }
                     }
                     throw err;
                 } catch (err) {
                     lastErr = err;
-                    if ((err.status === 429 || err.status >= 500 || !err.status) && attempt < maxRetries - 1) {
+                    if ((err.status === 429 || err.status >= 500 || !err.status) && attempt === 0) {
                         await new Promise(r => setTimeout(r, delay));
                         delay *= 2;
                     } else {
@@ -2062,7 +2152,7 @@
             return Math.round(clamped * 4) / 4;
         }
 
-        async function gradeSingleEssayAI(q) {
+        async function gradeSingleEssayWithGemini(q) {
             const imageParts = q.images.map(url => ({
                 inlineData: { mimeType: 'image/jpeg', data: url.split(',')[1] }
             }));
@@ -2092,68 +2182,149 @@ Yêu cầu chấm công bằng, nghiêm túc:
                 }
             };
 
-            const models = [
-                'gemini-3-flash-preview',
-                'gemini-2.5-flash-preview-09-2025',
-                'gemini-2.5-flash',
-                'gemini-2.0-flash'
-            ];
-
-            let data = null;
-            let lastErr = null;
-
-            for (const model of models) {
-                try {
-                    data = await fetchGeminiModel(model, payload);
-                    break;
-                } catch (err) {
-                    lastErr = err;
-                    if (err.status === 400) {
-                        try {
-                            data = await fetchGeminiModel(model, { contents: payload.contents });
-                            break;
-                        } catch (err2) {
-                            lastErr = err2;
-                        }
-                    }
-                    if (err.status === 403 || err.status === 404 || err.status === 429) {
-                        continue;
-                    }
-                    break;
+            let data;
+            try {
+                data = await callGeminiVisionAPI(payload);
+            } catch (err) {
+                if (err.status === 400) {
+                    data = await callGeminiVisionAPI({ contents: payload.contents });
+                } else {
+                    throw err;
                 }
-            }
-
-            if (!data) {
-                throw lastErr || new Error('Không thể kết nối AI');
             }
 
             const raw = extractTextFromGeminiResponse(data);
             const parsed = safeParseJSON(raw);
-            if (!parsed || typeof parsed.score === 'undefined') {
-                throw new Error('Phản hồi AI không đúng định dạng JSON');
-            }
+            if (!parsed || typeof parsed.score === 'undefined') throw new Error('JSON không hợp lệ');
             const score = snapScore(parsed.score);
-            if (score === null) throw new Error('Điểm AI trả về không hợp lệ');
+            if (score === null) throw new Error('Điểm không hợp lệ');
 
             return {
+                gradedBy: 'gemini',
                 recognizedText: String(parsed.recognizedText || '').trim(),
                 score,
                 feedback: String(parsed.feedback || '').trim()
             };
         }
 
-        function formatAIErrorInfo(err) {
-            if (err && (err.status === 401 || err.status === 403)) {
+        async function gradeSingleEssayWithOCR(q, sharedWorker = null) {
+            let combinedText = '';
+            let anyContent = false;
+            let localWorker = null;
+
+            try {
+                const analyses = await Promise.all(q.images.map(analyzeAndEnhanceImage));
+                anyContent = analyses.some(a => a.hasContent && a.canvas);
+
+                if (anyContent) {
+                    let worker = sharedWorker;
+                    if (!worker) {
+                        const Tesseract = await loadTesseractLib();
+                        localWorker = await Tesseract.createWorker('eng');
+                        worker = localWorker;
+                    }
+                    for (const a of analyses) {
+                        if (!a.hasContent || !a.canvas) continue;
+                        const { data } = await Promise.race([
+                            worker.recognize(a.canvas),
+                            new Promise((_, rej) => setTimeout(() => rej(new Error('OCR timeout')), 15000))
+                        ]);
+                        if (data?.text) combinedText += ' ' + data.text;
+                    }
+                }
+            } catch (err) {
+                console.debug('OCR fallback notice:', err.message);
+            } finally {
+                if (localWorker) {
+                    try { await localWorker.terminate(); } catch (e) {}
+                }
+            }
+
+            const normalized = combinedText
+                .toLowerCase()
+                .replace(/\s+/g, ' ')
+                .replace(/[\r\n]+/g, ' ')
+                .trim();
+
+            if (!anyContent) {
+                q.checkpoints.forEach(cp => { cp.passed = false; });
                 return {
-                    isAuth: true,
-                    msg: 'Không có quyền gọi dịch vụ AI (HTTP 403). Hãy dán Gemini API Key bên dưới hoặc tự chọn điểm đối chiếu barem.'
+                    gradedBy: 'ocr',
+                    recognizedText: 'Ảnh trống hoặc quá mờ.',
+                    score: 0,
+                    feedback: 'Không phát hiện nội dung lời giải trong ảnh.'
                 };
             }
+
+            let score = 0;
+            let matchedCount = 0;
+            q.checkpoints.forEach(cp => {
+                const ok = normalized.length > 0 && Boolean(cp.match(normalized));
+                cp.passed = ok;
+                if (ok) { score += cp.pts; matchedCount++; }
+            });
+            score = Math.round(score * 100) / 100;
+
+            const snippet = combinedText.replace(/\s+/g, ' ').trim().slice(0, 140);
+            const feedback = matchedCount === q.checkpoints.length
+                ? 'Bài làm khớp đầy đủ các ý trọng tâm trong barem.'
+                : matchedCount > 0
+                    ? `Khớp tự động ${matchedCount}/${q.checkpoints.length} ý barem. Có thể bấm tích từng ý bên dưới nếu chữ viết tay bị nhận diện thiếu.`
+                    : 'Chưa nhận diện khớp kết quả trong barem. Kiểm tra lại bài hoặc bấm tích các ý làm đúng bên dưới.';
+
             return {
-                isAuth: false,
-                msg: err?.message || 'Không thể kết nối AI'
+                gradedBy: 'ocr',
+                recognizedText: snippet || '(Không đọc rõ chữ viết tay)',
+                score,
+                feedback
             };
         }
+
+        window.toggleEssayCheckpoint = function(qIdx, cIdx) {
+            const q = currentExam?.p4[qIdx];
+            if (!q || !q.checkpoints?.[cIdx] || isReviewMode) return;
+            q.checkpoints[cIdx].passed = !q.checkpoints[cIdx].passed;
+            const total = q.checkpoints.reduce((s, cp) => s + (cp.passed ? cp.pts : 0), 0);
+            q.aiScore = Math.round(total * 100) / 100;
+            const passedCount = q.checkpoints.filter(cp => cp.passed).length;
+            q.aiFeedback = `Đạt ${passedCount}/${q.checkpoints.length} ý theo barem.`;
+            renderExamQuestions();
+            updateProgressAndScore();
+        };
+
+        window.openGeminiKeyModal = function() {
+            const currentKey = getSavedCustomApiKey();
+            openModal({
+                title: 'Cài đặt Gemini API Key',
+                bodyHtml: `
+                    <p class="mb-3 text-xs text-slate-500">Không bắt buộc. Nhập Gemini API Key để chấm chữ viết tay bằng Gemini AI Vision; nếu để trống hệ thống dùng bộ chấm OCR tự động.</p>
+                    <input type="password" id="modal-gemini-key-input" value="${escapeHtml(currentKey)}" placeholder="AIza..."
+                        class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 focus:border-violet-500 focus:outline-none text-sm">
+                `,
+                actions: [
+                    ...(currentKey ? [{ label: 'Xóa Key', className: 'px-3.5 py-2 rounded-xl text-rose-600 hover:bg-rose-50 font-semibold text-sm', onClick: () => {
+                        try { localStorage.removeItem(GEMINI_KEY_STORAGE); } catch (e) {}
+                        geminiForbiddenInEnv = false;
+                        closeModal();
+                        renderExamQuestions();
+                        showToast('Đã xóa API Key.', 'info');
+                    } }] : []),
+                    { label: 'Đóng', className: 'px-4 py-2 rounded-xl bg-slate-100 text-slate-700 font-semibold text-sm', onClick: closeModal },
+                    { label: 'Lưu Key', className: 'px-4 py-2 rounded-xl bg-violet-600 hover:bg-violet-700 text-white font-semibold text-sm', onClick: () => {
+                        const val = (document.getElementById('modal-gemini-key-input')?.value || '').trim();
+                        try {
+                            if (val) localStorage.setItem(GEMINI_KEY_STORAGE, val);
+                            else localStorage.removeItem(GEMINI_KEY_STORAGE);
+                        } catch (e) {}
+                        geminiForbiddenInEnv = false;
+                        closeModal();
+                        renderExamQuestions();
+                        showToast(val ? 'Đã lưu Gemini API Key.' : 'Đã chuyển về chế độ mặc định.', 'success');
+                    } }
+                ]
+            });
+            setTimeout(() => document.getElementById('modal-gemini-key-input')?.focus(), 60);
+        };
 
         window.gradeAllEssaysWithAI = async function() {
             if (!currentExam || !currentExam.p4.length) return;
@@ -2161,40 +2332,61 @@ Yêu cầu chấm công bằng, nghiêm túc:
                 showToast('Hãy nộp ảnh cho đủ cả 3 câu Tự luận.', 'warning');
                 return;
             }
-            clearInterval(timerInterval); // Pause timer while AI grades
+            clearInterval(timerInterval);
 
             currentExam.p4.forEach(q => {
-                if (!q.aiGraded) { q.aiLoading = true; q.aiError = null; q.aiAuthError = false; }
+                if (!q.aiGraded) { q.aiLoading = true; q.aiError = null; }
             });
             renderExamQuestions();
 
-            for (const q of currentExam.p4) {
-                if (q.aiGraded) continue;
+            let sharedWorker = null;
+            const ensureOCRWorker = async () => {
+                if (sharedWorker) return sharedWorker;
                 try {
-                    const res = await gradeSingleEssayAI(q);
+                    const Tesseract = await loadTesseractLib();
+                    sharedWorker = await Tesseract.createWorker('eng');
+                } catch (e) { sharedWorker = null; }
+                return sharedWorker;
+            };
+
+            try {
+                for (const q of currentExam.p4) {
+                    if (q.aiGraded) continue;
+                    let res = null;
+
+                    if (!geminiForbiddenInEnv || getSavedCustomApiKey()) {
+                        try {
+                            res = await gradeSingleEssayWithGemini(q);
+                        } catch (err) {
+                            if (err?.status === 401 || err?.status === 403) {
+                                if (!getSavedCustomApiKey()) geminiForbiddenInEnv = true;
+                            }
+                        }
+                    }
+
+                    if (!res) {
+                        const worker = await ensureOCRWorker();
+                        res = await gradeSingleEssayWithOCR(q, worker);
+                    }
+
+                    q.gradedBy = res.gradedBy;
                     q.aiRecognizedText = res.recognizedText;
                     q.aiScore = res.score;
                     q.aiFeedback = res.feedback;
                     q.aiGraded = true;
                     q.aiError = null;
-                    q.aiAuthError = false;
-                } catch (err) {
-                    const info = formatAIErrorInfo(err);
-                    q.aiError = info.msg;
-                    q.aiAuthError = info.isAuth;
-                    q.aiGraded = false;
-                } finally {
                     q.aiLoading = false;
+
+                    renderExamQuestions();
+                    updateProgressAndScore();
                 }
-                renderExamQuestions();
-                updateProgressAndScore();
+            } finally {
+                if (sharedWorker) {
+                    try { await sharedWorker.terminate(); } catch (e) {}
+                }
             }
 
-            if (currentExam.p4.every(q => q.aiGraded)) {
-                showToast('Đã chấm xong phần Tự luận!', 'success');
-            } else {
-                showToast('Không thể chấm AI lúc này, kiểm tra lại quyền truy cập hoặc nhập API Key.', 'warning');
-            }
+            showToast('Đã chấm xong phần Tự luận!', 'success');
         };
 
         window.retryGradeSingleEssay = async function(idx) {
@@ -2202,56 +2394,32 @@ Yêu cầu chấm công bằng, nghiêm túc:
             if (!q || !q.images.length) return;
             q.aiLoading = true;
             q.aiError = null;
-            q.aiAuthError = false;
             renderExamQuestions();
-            try {
-                const res = await gradeSingleEssayAI(q);
-                q.aiRecognizedText = res.recognizedText;
-                q.aiScore = res.score;
-                q.aiFeedback = res.feedback;
-                q.aiGraded = true;
-            } catch (err) {
-                const info = formatAIErrorInfo(err);
-                q.aiError = info.msg;
-                q.aiAuthError = info.isAuth;
-            } finally {
-                q.aiLoading = false;
+
+            let res = null;
+            if (!geminiForbiddenInEnv || getSavedCustomApiKey()) {
+                try {
+                    res = await gradeSingleEssayWithGemini(q);
+                } catch (err) {
+                    if ((err?.status === 401 || err?.status === 403) && !getSavedCustomApiKey()) {
+                        geminiForbiddenInEnv = true;
+                    }
+                }
             }
-            renderExamQuestions();
-            updateProgressAndScore();
-        };
-
-        window.saveKeyAndRetryEssays = async function(idx) {
-            const input = document.getElementById(`gemini-key-input-${idx}`);
-            const key = (input?.value || '').trim();
-            if (!key) {
-                showToast('Vui lòng dán Gemini API Key trước.', 'warning');
-                input?.focus();
-                return;
+            if (!res) {
+                res = await gradeSingleEssayWithOCR(q);
             }
-            try { localStorage.setItem(GEMINI_KEY_STORAGE, key); } catch (e) {}
-            showToast('Đã lưu API Key, đang chấm lại...', 'info');
-            await window.gradeAllEssaysWithAI();
-        };
 
-        window.clearSavedGeminiKey = function(idx) {
-            try { localStorage.removeItem(GEMINI_KEY_STORAGE); } catch (e) {}
-            const input = document.getElementById(`gemini-key-input-${idx}`);
-            if (input) input.value = '';
-            showToast('Đã xóa API Key đã lưu.', 'info');
-            renderExamQuestions();
-        };
-
-        window.manualGradeEssay = function(idx, score) {
-            const q = currentExam?.p4[idx];
-            if (!q) return;
-            q.aiScore = score;
-            q.aiFeedback = 'Chấm đối chiếu barem.';
-            q.aiError = null;
-            q.aiAuthError = false;
+            q.gradedBy = res.gradedBy;
+            q.aiRecognizedText = res.recognizedText;
+            q.aiScore = res.score;
+            q.aiFeedback = res.feedback;
             q.aiGraded = true;
+            q.aiLoading = false;
+
             renderExamQuestions();
             updateProgressAndScore();
+            showToast(`Đã chấm lại Câu ${idx + 1}.`, 'success');
         };
 
         // =========================================================================
