@@ -100,9 +100,15 @@
         <main class="max-w-4xl w-full mx-auto px-4 sm:px-6 py-8 flex-1 space-y-5">
             <div class="flex flex-wrap items-center justify-between gap-3">
                 <h2 class="text-lg font-bold text-slate-900">Bảng xếp hạng</h2>
-                <div class="flex items-center gap-2">
-                    <span id="db-dot" class="w-2 h-2 rounded-full bg-amber-400"></span>
-                    <span id="db-status-text" class="text-xs text-slate-500">Đang kết nối...</span>
+                <div class="flex items-center gap-3">
+                    <div class="flex items-center gap-2">
+                        <span id="db-dot" class="w-2 h-2 rounded-full bg-amber-400"></span>
+                        <span id="db-status-text" class="text-xs text-slate-500">Đang kết nối...</span>
+                    </div>
+                    <button type="button" onclick="openTeacherPortal()" class="px-3 py-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold transition inline-flex items-center gap-1.5">
+                        <i class="fa-solid fa-chalkboard-user text-[11px]"></i>
+                        <span>Giáo viên</span>
+                    </button>
                 </div>
             </div>
 
@@ -209,6 +215,7 @@
         </div>
 
         <div class="max-w-4xl w-full mx-auto px-4 py-6 flex-1 space-y-6">
+            <div id="cloud-review-banner" class="hidden bg-white rounded-2xl border border-slate-200 p-4 sm:p-5 space-y-3 fade-in"></div>
             <div id="exam-questions-container" class="space-y-6"></div>
 
             <div id="exam-submit-area" class="pt-2 pb-8 text-center">
@@ -274,162 +281,103 @@
         </div>
     </div>
 
+    <!-- ==================== VIEW 4: TEACHER PORTAL ==================== -->
+    <div id="view-teacher" class="hidden flex-1 flex flex-col">
+        <header class="sticky top-0 z-40 bg-white/95 backdrop-blur border-b border-slate-200">
+            <div class="max-w-4xl mx-auto px-4 sm:px-6 py-3.5 flex flex-wrap items-center justify-between gap-3">
+                <div class="flex items-center gap-3">
+                    <button type="button" onclick="goHome(null)" class="w-9 h-9 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 flex items-center justify-center transition" title="Về trang chủ">
+                        <i class="fa-solid fa-arrow-left text-xs"></i>
+                    </button>
+                    <div>
+                        <h2 class="text-base sm:text-lg font-bold text-slate-900">Bài làm học sinh (Giáo viên)</h2>
+                        <div class="text-xs text-slate-500">Đồng bộ trực tiếp trên đám mây</div>
+                    </div>
+                </div>
+                <button type="button" onclick="lockTeacherPortal()" class="px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold transition inline-flex items-center gap-1.5">
+                    <i class="fa-solid fa-lock text-[11px]"></i>
+                    <span>Khóa</span>
+                </button>
+            </div>
+        </header>
+
+        <main class="max-w-4xl w-full mx-auto px-4 sm:px-6 py-6 flex-1 space-y-5 fade-in">
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div class="bg-white rounded-2xl p-4 border border-slate-200 flex items-center justify-between gap-3">
+                    <div class="flex items-center gap-3">
+                        <div class="w-10 h-10 rounded-xl bg-blue-600 text-white font-bold flex items-center justify-center text-sm">BV</div>
+                        <div>
+                            <div class="font-bold text-slate-900 text-sm">Bình Văn</div>
+                            <div id="t-stat-bv-meta" class="text-xs text-slate-500">0 bài</div>
+                        </div>
+                    </div>
+                    <div class="text-right">
+                        <div class="text-[11px] text-slate-400">Điểm TB</div>
+                        <div id="t-stat-bv-avg" class="text-xl font-extrabold text-blue-600">--</div>
+                    </div>
+                </div>
+
+                <div class="bg-white rounded-2xl p-4 border border-slate-200 flex items-center justify-between gap-3">
+                    <div class="flex items-center gap-3">
+                        <div class="w-10 h-10 rounded-xl bg-violet-600 text-white font-bold flex items-center justify-center text-sm">TĐ</div>
+                        <div>
+                            <div class="font-bold text-slate-900 text-sm">Tiến Đạt</div>
+                            <div id="t-stat-td-meta" class="text-xs text-slate-500">0 bài</div>
+                        </div>
+                    </div>
+                    <div class="text-right">
+                        <div class="text-[11px] text-slate-400">Điểm TB</div>
+                        <div id="t-stat-td-avg" class="text-xl font-extrabold text-violet-600">--</div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="bg-white rounded-2xl border border-slate-200 overflow-hidden">
+                <div class="p-4 border-b border-slate-100 flex flex-wrap items-center justify-between gap-3">
+                    <div class="inline-flex bg-slate-100 p-0.5 rounded-lg text-xs">
+                        <button type="button" id="t-filter-all" onclick="setTeacherFilter('all')" class="px-3 py-1.5 rounded-md font-semibold bg-white text-slate-900 shadow-xs">Tất cả</button>
+                        <button type="button" id="t-filter-bv" onclick="setTeacherFilter('Bình Văn')" class="px-3 py-1.5 rounded-md font-semibold text-slate-500">Bình Văn</button>
+                        <button type="button" id="t-filter-td" onclick="setTeacherFilter('Tiến Đạt')" class="px-3 py-1.5 rounded-md font-semibold text-slate-500">Tiến Đạt</button>
+                    </div>
+
+                    <div class="inline-flex bg-slate-100 p-0.5 rounded-lg text-xs">
+                        <button type="button" id="t-sort-recent" onclick="setTeacherSort('recent')" class="px-2.5 py-1.5 rounded-md font-semibold bg-white text-slate-900 shadow-xs">Mới nhất</button>
+                        <button type="button" id="t-sort-rank" onclick="setTeacherSort('rank')" class="px-2.5 py-1.5 rounded-md font-semibold text-slate-500">Điểm cao</button>
+                    </div>
+                </div>
+
+                <div id="teacher-submissions-list" class="divide-y divide-slate-100"></div>
+            </div>
+        </main>
+    </div>
+
     <script type="module">
         import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
         import { getAuth, signInAnonymously, signInWithCustomToken } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
-        import { getFirestore, collection, addDoc, onSnapshot, doc, deleteDoc } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+        import { getFirestore, collection, addDoc, getDocs, updateDoc, onSnapshot, doc, deleteDoc } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
 
         // =========================================================================
         // 1. UI UTILITIES (TOAST, MODAL, LIGHTBOX, FORMATTERS, KATEX)
         // =========================================================================
-        function escapeHtml(str) {
-            return String(str ?? '')
-                .replace(/&/g, '&amp;')
-                .replace(/</g, '&lt;')
-                .replace(/>/g, '&gt;')
-                .replace(/"/g, '&quot;')
-                .replace(/'/g, '&#39;');
-        }
-
-        function formatMinSec(sec) {
-            const s = Math.max(0, Math.floor(sec || 0));
-            const mm = String(Math.floor(s / 60)).padStart(2, '0');
-            const ss = String(s % 60).padStart(2, '0');
-            return `${mm}:${ss}`;
-        }
-
-        function formatDurationText(sec) {
-            const s = Math.max(0, Math.floor(sec || 0));
-            const m = Math.floor(s / 60);
-            const r = s % 60;
-            if (m <= 0) return `${r}s`;
-            return `${m}p ${String(r).padStart(2, '0')}s`;
-        }
-
-        function formatDateTime(ts) {
-            if (!ts) return '';
-            const d = new Date(ts);
-            const dd = String(d.getDate()).padStart(2, '0');
-            const mm = String(d.getMonth() + 1).padStart(2, '0');
-            const hh = String(d.getHours()).padStart(2, '0');
-            const mi = String(d.getMinutes()).padStart(2, '0');
-            return `${dd}/${mm} ${hh}:${mi}`;
-        }
-
-        function normalizeShortAnswer(str) {
-            const clean = String(str || '').trim().replace(/\s+/g, '').replace(/\./g, ',');
-            if (!clean) return '';
-            const num = Number(clean.replace(',', '.'));
-            if (!Number.isNaN(num) && Number.isFinite(num)) {
-                return String(Math.round(num * 10000) / 10000).replace('.', ',');
-            }
-            return clean;
-        }
-
-        function renderMathIn(el) {
-            if (!el) return;
-            const run = () => {
-                if (typeof window.renderMathInElement === 'function') {
-                    try {
-                        window.renderMathInElement(el, {
-                            delimiters: [
-                                { left: '$$', right: '$$', display: true },
-                                { left: '$', right: '$', display: false },
-                                { left: '\\(', right: '\\)', display: false },
-                                { left: '\\[', right: '\\]', display: true }
-                            ],
-                            throwOnError: false
-                        });
-                    } catch (e) {}
-                }
-            };
-            if (typeof window.renderMathInElement === 'function') run();
-            else setTimeout(run, 300);
-        }
-
-        function showToast(message, type = 'info') {
-            const container = document.getElementById('toast-container');
-            if (!container) return;
-            const palette = {
-                success: 'bg-emerald-600 text-white',
-                error: 'bg-rose-600 text-white',
-                warning: 'bg-amber-500 text-white',
-                info: 'bg-slate-900 text-white'
-            };
-            const el = document.createElement('div');
-            el.className = `pointer-events-auto px-4 py-2.5 rounded-xl shadow-lg text-xs sm:text-sm font-semibold fade-in ${palette[type] || palette.info}`;
-            el.textContent = message;
-            container.appendChild(el);
-            setTimeout(() => {
-                el.style.opacity = '0';
-                el.style.transition = 'opacity 0.25s';
-                setTimeout(() => el.remove(), 250);
-            }, 3200);
-        }
-
-        function openModal({ title = 'Thông báo', bodyHtml = '', actions = [] }) {
-            const modal = document.getElementById('app-modal');
-            const titleEl = document.getElementById('modal-title');
-            const bodyEl = document.getElementById('modal-body');
-            const actionsEl = document.getElementById('modal-actions');
-            if (!modal) return;
-
-            titleEl.textContent = title;
-            bodyEl.innerHTML = bodyHtml;
-            actionsEl.innerHTML = '';
-
-            actions.forEach(act => {
-                const btn = document.createElement('button');
-                btn.type = 'button';
-                btn.textContent = act.label;
-                btn.className = act.className || 'px-4 py-2 rounded-xl bg-slate-100 text-slate-700 font-semibold text-sm';
-                btn.addEventListener('click', () => {
-                    if (typeof act.onClick === 'function') act.onClick();
-                });
-                actionsEl.appendChild(btn);
-            });
-
-            modal.classList.remove('hidden');
-            modal.classList.add('flex');
-            renderMathIn(bodyEl);
-        }
-
-        function closeModal() {
-            const modal = document.getElementById('app-modal');
-            if (!modal) return;
-            modal.classList.add('hidden');
-            modal.classList.remove('flex');
-        }
-        window.closeModal = closeModal;
-
-        function openLightbox(src) {
-            const modal = document.getElementById('lightbox-modal');
-            const img = document.getElementById('lightbox-img');
-            if (!modal || !img) return;
-            img.src = src;
-            modal.classList.remove('hidden');
-            modal.classList.add('flex');
-        }
-        window.openLightbox = openLightbox;
-
-        function closeLightbox() {
-            const modal = document.getElementById('lightbox-modal');
-            if (!modal) return;
-            modal.classList.add('hidden');
-            modal.classList.remove('flex');
-        }
-        window.closeLightbox = closeLightbox;
-
+        // 2. CLOUD STORAGE (FIRESTORE)
         // =========================================================================
-        // 2. PERSISTENT STORAGE (FIREBASE FIRESTORE + LOCALSTORAGE FALLBACK)
-        // =========================================================================
-        const LOCAL_RESULTS_KEY = 'toan10_hk1_exam_results_v1';
         const TEACHER_DELETE_PASS = '1111';
         let db = null;
+        let currentUser = null;
+        let resolvedAppId = 'toan10-hk1-default';
         let firestoreCollectionRef = null;
+        let essayImagesCollectionRef = null;
         let allResults = [];
+        const essayImagesCache = new Map();
+
         let selectedLeaderboardStudent = null;
         let leaderboardSortMode = 'rank';
+        let teacherUnlocked = false;
+        let teacherFilterStudent = 'all';
+        let teacherSortMode = 'recent';
+        let viewingSavedRecord = null;
+        let reviewReturnView = 'home';
+        let teacherEssayDirty = false;
 
         function setDbStatus(colorClass, text) {
             const dot = document.getElementById('db-dot');
@@ -438,43 +386,120 @@
             if (txt) txt.textContent = text;
         }
 
-        function loadLocalResults() {
-            try {
-                const raw = localStorage.getItem(LOCAL_RESULTS_KEY);
-                const arr = raw ? JSON.parse(raw) : [];
-                return Array.isArray(arr) ? arr : [];
-            } catch (e) {
-                return [];
-            }
+        function createCloudArchiveImage(dataUrl) {
+            return new Promise((resolve) => {
+                const img = new Image();
+                img.onerror = () => resolve(dataUrl);
+                img.onload = () => {
+                    const maxDim = 1100;
+                    let w = img.width, h = img.height;
+                    if (w > maxDim || h > maxDim) {
+                        const r = Math.min(maxDim / w, maxDim / h);
+                        w = Math.round(w * r);
+                        h = Math.round(h * r);
+                    }
+                    const canvas = document.createElement('canvas');
+                    canvas.width = w;
+                    canvas.height = h;
+                    canvas.getContext('2d').drawImage(img, 0, 0, w, h);
+                    resolve(canvas.toDataURL('image/jpeg', 0.68));
+                };
+                img.src = dataUrl;
+            });
         }
 
-        function saveLocalResults(list) {
-            try {
-                localStorage.setItem(LOCAL_RESULTS_KEY, JSON.stringify(list));
-            } catch (e) {}
+        function serializeExamPaper(exam) {
+            if (!exam) return '';
+            const snapshot = {
+                student: exam.student,
+                examCode: exam.examCode,
+                p1: (exam.p1 || []).map(q => ({
+                    topic: q.topic,
+                    question: q.question,
+                    svgHtml: q.svgHtml || '',
+                    options: q.options || [],
+                    correctIdx: q.correctIdx,
+                    explanation: q.explanation || '',
+                    userChoice: q.userChoice,
+                    locked: true,
+                    isCorrect: Boolean(q.isCorrect)
+                })),
+                p2: (exam.p2 || []).map(q => ({
+                    topic: q.topic,
+                    stem: q.stem,
+                    statements: (q.statements || []).map(st => ({
+                        key: st.key,
+                        text: st.text,
+                        answer: Boolean(st.answer),
+                        explain: st.explain || ''
+                    })),
+                    userAnswers: q.userAnswers || [null, null, null, null],
+                    locked: true,
+                    earnedScore: Number(q.earnedScore || 0)
+                })),
+                p3: (exam.p3 || []).map(q => ({
+                    topic: q.topic,
+                    question: q.question,
+                    answer: q.answer,
+                    explanation: q.explanation || '',
+                    userInput: q.userInput || ['', '', '', ''],
+                    locked: true,
+                    isCorrect: Boolean(q.isCorrect)
+                })),
+                p4: (exam.p4 || []).map((q, idx) => ({
+                    index: idx,
+                    topic: q.topic,
+                    question: q.question,
+                    solutionHtml: q.solutionHtml || '',
+                    aiGraded: Boolean(q.aiGraded),
+                    gradedBy: q.gradedBy || '',
+                    aiRecognizedText: q.aiRecognizedText || '',
+                    aiScore: Number(q.aiScore || 0),
+                    aiFeedback: q.aiFeedback || '',
+                    imageCount: (q.images || []).length,
+                    checkpoints: (q.checkpoints || []).map(cp => ({
+                        label: cp.label,
+                        pts: cp.pts ?? 0.25,
+                        partialPts: cp.partialPts ?? 0.125,
+                        status: cp.status || 'none',
+                        reason: cp.reason || ''
+                    }))
+                }))
+            };
+            return JSON.stringify(snapshot);
         }
 
         async function initFirebase() {
-            allResults = loadLocalResults();
             renderLeaderboards();
 
             try {
                 const rawConfig = typeof __firebase_config !== 'undefined' ? __firebase_config : null;
                 const firebaseConfig = typeof rawConfig === 'string' ? JSON.parse(rawConfig) : rawConfig;
                 if (!firebaseConfig || !firebaseConfig.apiKey) {
-                    setDbStatus('bg-sky-500', 'Lưu trên thiết bị');
+                    setDbStatus('bg-rose-500', 'Chưa kết nối đám mây');
                     return;
                 }
 
                 const app = initializeApp(firebaseConfig);
                 const auth = getAuth(app);
                 const token = typeof __initial_auth_token !== 'undefined' ? __initial_auth_token : null;
-                if (token) await signInWithCustomToken(auth, token);
-                else await signInAnonymously(auth);
+                if (token) {
+                    const cred = await signInWithCustomToken(auth, token);
+                    currentUser = cred.user || auth.currentUser;
+                } else {
+                    const cred = await signInAnonymously(auth);
+                    currentUser = cred.user || auth.currentUser;
+                }
+
+                if (!currentUser) {
+                    setDbStatus('bg-rose-500', 'Lỗi xác thực');
+                    return;
+                }
 
                 db = getFirestore(app);
-                const appId = typeof __app_id !== 'undefined' && __app_id ? String(__app_id) : 'toan10-hk1-default';
-                firestoreCollectionRef = collection(db, 'artifacts', appId, 'public', 'data', 'exam_results');
+                resolvedAppId = typeof __app_id !== 'undefined' && __app_id ? String(__app_id) : 'default-app-id';
+                firestoreCollectionRef = collection(db, 'artifacts', resolvedAppId, 'public', 'data', 'exam_results');
+                essayImagesCollectionRef = collection(db, 'artifacts', resolvedAppId, 'public', 'data', 'exam_essay_images');
 
                 onSnapshot(firestoreCollectionRef, (snapshot) => {
                     const cloudRows = [];
@@ -482,55 +507,127 @@
                         cloudRows.push({ id: docSnap.id, _source: 'cloud', ...docSnap.data() });
                     });
                     allResults = cloudRows;
-                    saveLocalResults(cloudRows);
-                    setDbStatus('bg-emerald-500', 'Đã đồng bộ');
+                    setDbStatus('bg-emerald-500', 'Đám mây sẵn sàng');
                     renderLeaderboards();
+                    if (!document.getElementById('view-teacher')?.classList.contains('hidden')) {
+                        renderTeacherDashboard();
+                    }
                 }, () => {
-                    setDbStatus('bg-sky-500', 'Lưu trên thiết bị');
+                    setDbStatus('bg-rose-500', 'Lỗi đồng bộ đám mây');
                 });
             } catch (err) {
-                console.debug('Firebase fallback to localStorage:', err?.message);
-                setDbStatus('bg-sky-500', 'Lưu trên thiết bị');
+                console.debug('Cloud init notice:', err?.message);
+                setDbStatus('bg-rose-500', 'Chưa kết nối đám mây');
             }
         }
 
-        async function saveResultToStorage(record) {
+        async function saveResultToStorage(record, essayImagesByQuestion = []) {
             const statusEl = document.getElementById('result-save-status');
-            try {
-                if (firestoreCollectionRef) {
-                    await addDoc(firestoreCollectionRef, record);
-                    if (statusEl) statusEl.textContent = '✓ Đã lưu kết quả lên bảng xếp hạng.';
-                    return;
-                }
-            } catch (err) {
-                console.debug('Firestore write fallback:', err?.message);
+            if (statusEl) statusEl.textContent = 'Đang lưu bài làm lên đám mây...';
+
+            if (!currentUser || !firestoreCollectionRef) {
+                const memId = 'session_' + Date.now();
+                allResults = [{ id: memId, _source: 'memory', ...record }, ...allResults];
+                if (essayImagesByQuestion.length) essayImagesCache.set(memId, essayImagesByQuestion);
+                renderLeaderboards();
+                if (statusEl) statusEl.textContent = '⚠ Chưa có kết nối đám mây (tạm lưu trong phiên hiện tại).';
+                return;
             }
 
-            const localRec = { id: 'local_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6), _source: 'local', ...record };
-            allResults = [localRec, ...allResults];
-            saveLocalResults(allResults);
-            renderLeaderboards();
-            if (statusEl) statusEl.textContent = '✓ Đã lưu kết quả trên thiết bị.';
+            try {
+                const docRef = await addDoc(firestoreCollectionRef, record);
+
+                // Lưu từng ảnh bài làm Tự luận sang bộ sưu tập riêng để không vượt giới hạn 1MB/tài liệu
+                if (essayImagesByQuestion.length && essayImagesCollectionRef) {
+                    const archivedByQ = [];
+                    for (let qIdx = 0; qIdx < essayImagesByQuestion.length; qIdx++) {
+                        const imgs = essayImagesByQuestion[qIdx] || [];
+                        archivedByQ[qIdx] = [];
+                        for (let imgIdx = 0; imgIdx < imgs.length; imgIdx++) {
+                            const archiveUrl = await createCloudArchiveImage(imgs[imgIdx]);
+                            archivedByQ[qIdx].push(archiveUrl);
+                            await addDoc(essayImagesCollectionRef, {
+                                resultId: docRef.id,
+                                examCode: record.examCode || '',
+                                qIndex: qIdx,
+                                imgIndex: imgIdx,
+                                dataUrl: archiveUrl,
+                                createdAt: Date.now()
+                            });
+                        }
+                    }
+                    essayImagesCache.set(docRef.id, archivedByQ);
+                }
+
+                if (statusEl) statusEl.textContent = '✓ Đã lưu kết quả và toàn bộ bài làm lên đám mây.';
+            } catch (err) {
+                console.debug('Cloud save error:', err?.message);
+                if (statusEl) statusEl.textContent = '⚠ Không thể lưu lên đám mây. Vui lòng thử lại.';
+                showToast('Lỗi lưu bài lên đám mây.', 'error');
+            }
+        }
+
+        async function loadEssayImagesFromCloud(resultId) {
+            if (!resultId) return [];
+            if (essayImagesCache.has(resultId)) return essayImagesCache.get(resultId);
+            if (!currentUser || !essayImagesCollectionRef) return [];
+
+            try {
+                const snap = await getDocs(essayImagesCollectionRef);
+                const matched = [];
+                snap.forEach(docSnap => {
+                    const data = docSnap.data();
+                    if (data && data.resultId === resultId && data.dataUrl) {
+                        matched.push(data);
+                    }
+                });
+                matched.sort((a, b) => (a.qIndex - b.qIndex) || (a.imgIndex - b.imgIndex));
+                const byQ = [[], [], []];
+                matched.forEach(item => {
+                    const qi = Number(item.qIndex);
+                    if (!byQ[qi]) byQ[qi] = [];
+                    byQ[qi].push(item.dataUrl);
+                });
+                essayImagesCache.set(resultId, byQ);
+                return byQ;
+            } catch (err) {
+                console.debug('Load cloud essay images error:', err?.message);
+                return [];
+            }
         }
 
         async function deleteResultRecord(recordId) {
             const target = allResults.find(r => r.id === recordId);
             if (!target) return;
 
-            if (db && firestoreCollectionRef && target._source === 'cloud') {
+            if (currentUser && db && target._source === 'cloud') {
                 try {
-                    const appId = typeof __app_id !== 'undefined' && __app_id ? String(__app_id) : 'toan10-hk1-default';
-                    await deleteDoc(doc(db, 'artifacts', appId, 'public', 'data', 'exam_results', recordId));
-                    showToast('Đã xóa thành tích.', 'success');
+                    await deleteDoc(doc(db, 'artifacts', resolvedAppId, 'public', 'data', 'exam_results', recordId));
+
+                    if (essayImagesCollectionRef) {
+                        const imgSnap = await getDocs(essayImagesCollectionRef);
+                        const delJobs = [];
+                        imgSnap.forEach(docSnap => {
+                            if (docSnap.data()?.resultId === recordId) {
+                                delJobs.push(deleteDoc(doc(db, 'artifacts', resolvedAppId, 'public', 'data', 'exam_essay_images', docSnap.id)));
+                            }
+                        });
+                        if (delJobs.length) await Promise.all(delJobs);
+                    }
+                    essayImagesCache.delete(recordId);
+                    showToast('Đã xóa bài làm khỏi đám mây.', 'success');
                     return;
                 } catch (err) {
-                    console.debug('Firestore delete error:', err?.message);
+                    console.debug('Cloud delete error:', err?.message);
+                    showToast('Không thể xóa trên đám mây.', 'error');
+                    return;
                 }
             }
 
             allResults = allResults.filter(r => r.id !== recordId);
-            saveLocalResults(allResults);
+            essayImagesCache.delete(recordId);
             renderLeaderboards();
+            renderTeacherDashboard();
             showToast('Đã xóa thành tích.', 'success');
         }
 
@@ -648,6 +745,21 @@
                 ? `Phần I: <b>${Number(r.p1Score || 0).toFixed(2)}</b>/3 • Phần II: <b>${Number(r.p2Score || 0).toFixed(2)}</b>/2 • Phần III: <b>${Number(r.p3Score || 0).toFixed(2)}</b>/2 • Phần IV: <b>${Number(r.p4Score || 0).toFixed(2)}</b>/3`
                 : `Phần I: <b>${Number(r.p1Score || 0).toFixed(2)}</b>/3 • Phần II: <b>${Number(r.p2Score || 0).toFixed(2)}</b>/4 • Phần III: <b>${Number(r.p3Score || 0).toFixed(2)}</b>/3`;
 
+            const modalActions = [
+                { label: 'Xóa thành tích', className: 'px-3.5 py-2 rounded-xl text-rose-600 hover:bg-rose-50 font-semibold text-sm', onClick: () => { closeModal(); window.confirmDeleteRecord(r.id); } }
+            ];
+            if (r.paperJson) {
+                modalActions.push({
+                    label: 'Xem bài làm',
+                    className: 'px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-semibold text-sm',
+                    onClick: () => {
+                        closeModal();
+                        requestTeacherAccess(() => openCloudSubmissionPaper(r.id, 'home'));
+                    }
+                });
+            }
+            modalActions.push({ label: 'Đóng', className: 'px-4 py-2 rounded-xl bg-slate-900 text-white font-semibold text-sm', onClick: closeModal });
+
             openModal({
                 title: `${r.student} • ${r.examCode}`,
                 bodyHtml: `
@@ -660,16 +772,322 @@
                         ${r.feedback ? `<div class="text-xs sm:text-sm text-slate-700 whitespace-pre-line leading-relaxed">${escapeHtml(r.feedback)}</div>` : ''}
                     </div>
                 `,
+                actions: modalActions
+            });
+        };
+
+        function requestTeacherAccess(onSuccess) {
+            if (teacherUnlocked) {
+                onSuccess();
+                return;
+            }
+            openModal({
+                title: 'Xác thực Giáo viên',
+                bodyHtml: `
+                    <p class="mb-3">Nhập mật khẩu giáo viên để xem toàn bộ bài làm của học sinh trên đám mây:</p>
+                    <input type="password" id="teacher-portal-pwd" inputmode="numeric" placeholder="Nhập mật khẩu..."
+                        class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 focus:border-slate-900 focus:outline-none text-sm">
+                    <p id="teacher-portal-err" class="hidden text-xs text-rose-600 font-semibold mt-2">Sai mật khẩu.</p>
+                `,
                 actions: [
-                    { label: 'Xóa thành tích', className: 'px-3.5 py-2 rounded-xl text-rose-600 hover:bg-rose-50 font-semibold text-sm', onClick: () => { closeModal(); window.confirmDeleteRecord(r.id); } },
-                    { label: 'Đóng', className: 'px-4 py-2 rounded-xl bg-slate-900 text-white font-semibold text-sm', onClick: closeModal }
+                    { label: 'Hủy', className: 'px-4 py-2 rounded-xl bg-slate-100 text-slate-700 font-semibold text-sm', onClick: closeModal },
+                    {
+                        label: 'Mở khóa',
+                        className: 'px-4 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white font-semibold text-sm',
+                        onClick: () => {
+                            const pwd = (document.getElementById('teacher-portal-pwd')?.value || '').trim();
+                            if (pwd !== TEACHER_DELETE_PASS) {
+                                document.getElementById('teacher-portal-err')?.classList.remove('hidden');
+                                return;
+                            }
+                            teacherUnlocked = true;
+                            closeModal();
+                            onSuccess();
+                        }
+                    }
                 ]
             });
+            setTimeout(() => {
+                const inp = document.getElementById('teacher-portal-pwd');
+                if (inp) {
+                    inp.focus();
+                    inp.addEventListener('keydown', (e) => {
+                        if (e.key === 'Enter') {
+                            e.preventDefault();
+                            const btns = document.querySelectorAll('#modal-actions button');
+                            btns[btns.length - 1]?.click();
+                        }
+                    });
+                }
+            }, 60);
+        }
+
+        window.openTeacherPortal = function() {
+            requestTeacherAccess(() => {
+                clearInterval(timerInterval);
+                viewingSavedRecord = null;
+                teacherEssayDirty = false;
+                document.getElementById('view-home').classList.add('hidden');
+                document.getElementById('view-exam').classList.add('hidden');
+                document.getElementById('view-result').classList.add('hidden');
+                document.getElementById('view-teacher').classList.remove('hidden');
+                renderTeacherDashboard();
+                window.scrollTo({ top: 0, behavior: 'smooth' });
+            });
+        };
+
+        window.lockTeacherPortal = function() {
+            teacherUnlocked = false;
+            viewingSavedRecord = null;
+            teacherEssayDirty = false;
+            window.goHome(null);
+            showToast('Đã khóa chế độ Giáo viên.', 'info');
+        };
+
+        window.setTeacherFilter = function(student) {
+            teacherFilterStudent = student;
+            renderTeacherDashboard();
+        };
+
+        window.setTeacherSort = function(mode) {
+            teacherSortMode = mode;
+            renderTeacherDashboard();
+        };
+
+        function renderTeacherDashboard() {
+            const listEl = document.getElementById('teacher-submissions-list');
+            if (!listEl) return;
+
+            const bvRows = allResults.filter(r => r.student === 'Bình Văn');
+            const tdRows = allResults.filter(r => r.student === 'Tiến Đạt');
+            const calcAvg = (rows) => rows.length ? (rows.reduce((s, r) => s + Number(r.totalScore || 0), 0) / rows.length).toFixed(2) : '--';
+            const calcMax = (rows) => rows.length ? Math.max(...rows.map(r => Number(r.totalScore || 0))).toFixed(2) : '--';
+
+            document.getElementById('t-stat-bv-meta').textContent = `${bvRows.length} bài • Cao nhất: ${calcMax(bvRows)}`;
+            document.getElementById('t-stat-bv-avg').textContent = calcAvg(bvRows);
+            document.getElementById('t-stat-td-meta').textContent = `${tdRows.length} bài • Cao nhất: ${calcMax(tdRows)}`;
+            document.getElementById('t-stat-td-avg').textContent = calcAvg(tdRows);
+
+            const activeBtnCls = 'px-3 py-1.5 rounded-md font-semibold bg-white text-slate-900 shadow-xs';
+            const idleBtnCls = 'px-3 py-1.5 rounded-md font-semibold text-slate-500';
+            document.getElementById('t-filter-all').className = teacherFilterStudent === 'all' ? activeBtnCls : idleBtnCls;
+            document.getElementById('t-filter-bv').className = teacherFilterStudent === 'Bình Văn' ? activeBtnCls : idleBtnCls;
+            document.getElementById('t-filter-td').className = teacherFilterStudent === 'Tiến Đạt' ? activeBtnCls : idleBtnCls;
+
+            const activeSortCls = 'px-2.5 py-1.5 rounded-md font-semibold bg-white text-slate-900 shadow-xs';
+            const idleSortCls = 'px-2.5 py-1.5 rounded-md font-semibold text-slate-500';
+            document.getElementById('t-sort-recent').className = teacherSortMode === 'recent' ? activeSortCls : idleSortCls;
+            document.getElementById('t-sort-rank').className = teacherSortMode === 'rank' ? activeSortCls : idleSortCls;
+
+            let rows = teacherFilterStudent === 'all'
+                ? [...allResults]
+                : allResults.filter(r => r.student === teacherFilterStudent);
+
+            rows.sort(teacherSortMode === 'rank'
+                ? (a, b) => (Number(b.totalScore || 0) - Number(a.totalScore || 0)) || ((b.timestamp || 0) - (a.timestamp || 0))
+                : (a, b) => (b.timestamp || 0) - (a.timestamp || 0));
+
+            if (!rows.length) {
+                listEl.innerHTML = `<div class="p-10 text-center text-sm text-slate-400">Chưa có bài làm nào được lưu trên đám mây.</div>`;
+                return;
+            }
+
+            listEl.innerHTML = rows.map(r => {
+                const isTD = r.student === 'Tiến Đạt';
+                const scoreNum = Number(r.totalScore || 0);
+                const scoreCls = scoreNum >= 8 ? 'text-emerald-600' : scoreNum >= 6.5 ? 'text-blue-600' : scoreNum >= 5 ? 'text-amber-600' : 'text-rose-600';
+                const partsLine = isTD
+                    ? `I: ${Number(r.p1Score || 0).toFixed(2)} • II: ${Number(r.p2Score || 0).toFixed(2)} • III: ${Number(r.p3Score || 0).toFixed(2)} • IV: ${Number(r.p4Score || 0).toFixed(2)}`
+                    : `I: ${Number(r.p1Score || 0).toFixed(2)} • II: ${Number(r.p2Score || 0).toFixed(2)} • III: ${Number(r.p3Score || 0).toFixed(2)}`;
+                const timeLine = isTD
+                    ? `TN ${formatDurationText(r.p123DurationSec || 0)} • TL ${formatDurationText(r.p4DurationSec || 0)}`
+                    : formatDurationText(r.durationSec || 0);
+                const hasPaper = Boolean(r.paperJson);
+
+                return `
+                    <div class="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 hover:bg-slate-50/80 transition">
+                        <div class="flex items-start gap-3 min-w-0">
+                            <div class="w-9 h-9 rounded-xl ${isTD ? 'bg-violet-600' : 'bg-blue-600'} text-white font-bold text-xs flex items-center justify-center shrink-0 mt-0.5">${isTD ? 'TĐ' : 'BV'}</div>
+                            <div class="min-w-0">
+                                <div class="flex flex-wrap items-center gap-2">
+                                    <span class="font-bold text-sm text-slate-900">${escapeHtml(r.student)}</span>
+                                    <span class="font-mono text-xs font-semibold px-2 py-0.5 rounded-md bg-slate-100 text-slate-700">${escapeHtml(r.examCode || '')}</span>
+                                    <span class="text-xs text-slate-400">${formatDateTime(r.timestamp)}</span>
+                                </div>
+                                <div class="text-xs text-slate-600 mt-1">${partsLine}</div>
+                                <div class="text-[11px] text-slate-400 mt-0.5">${timeLine}${r.teacherAdjusted ? ' • Giáo viên đã chỉnh điểm' : ''}</div>
+                            </div>
+                        </div>
+                        <div class="flex items-center justify-between sm:justify-end gap-2.5 shrink-0">
+                            <span class="text-lg font-extrabold ${scoreCls} min-w-[3.2rem] text-right">${scoreNum.toFixed(2)}đ</span>
+                            <button type="button" onclick="openCloudSubmissionPaper('${escapeHtml(r.id)}', 'teacher')"
+                                class="px-3.5 py-2 rounded-xl text-xs font-semibold transition inline-flex items-center gap-1.5 ${hasPaper ? 'bg-blue-600 hover:bg-blue-700 text-white' : 'bg-slate-100 hover:bg-slate-200 text-slate-600'}">
+                                <i class="fa-regular fa-file-lines"></i>
+                                <span>Xem bài làm</span>
+                            </button>
+                            <button type="button" onclick="confirmDeleteRecord('${escapeHtml(r.id)}')" class="w-8 h-8 rounded-xl hover:bg-rose-100 text-slate-400 hover:text-rose-600 flex items-center justify-center transition" title="Xóa bài làm">
+                                <i class="fa-regular fa-trash-can text-xs"></i>
+                            </button>
+                        </div>
+                    </div>`;
+            }).join('');
+        }
+
+        window.openCloudSubmissionPaper = async function(recordId, returnTo = 'teacher') {
+            const record = allResults.find(item => item.id === recordId);
+            if (!record) return;
+
+            if (!record.paperJson) {
+                showToast('Bài làm cũ chỉ lưu điểm tổng hợp, chưa có chi tiết từng câu.', 'info');
+                window.viewHistoryDetail(recordId);
+                return;
+            }
+
+            let parsedPaper;
+            try {
+                parsedPaper = JSON.parse(record.paperJson);
+            } catch (e) {
+                showToast('Không đọc được dữ liệu bài làm.', 'error');
+                return;
+            }
+
+            showToast('Đang tải bài làm từ đám mây...', 'info');
+            const essayImages = record.student === 'Tiến Đạt'
+                ? await loadEssayImagesFromCloud(record.id)
+                : [];
+
+            clearInterval(timerInterval);
+            isReviewMode = true;
+            viewingSavedRecord = record;
+            reviewReturnView = returnTo;
+            teacherEssayDirty = false;
+
+            currentExam = {
+                student: parsedPaper.student || record.student,
+                examCode: parsedPaper.examCode || record.examCode,
+                p1: parsedPaper.p1 || [],
+                p2: parsedPaper.p2 || [],
+                p3: parsedPaper.p3 || [],
+                p4: (parsedPaper.p4 || []).map((q, idx) => ({
+                    ...q,
+                    images: essayImages[idx] || [],
+                    aiLoading: false,
+                    aiError: null
+                })),
+                phase: 2,
+                timeLimitSec: 0,
+                remainingSec: 0,
+                p123DurationSec: record.p123DurationSec || 0,
+                p4DurationSec: record.p4DurationSec || 0,
+                startedAt: record.timestamp || Date.now(),
+                finished: true
+            };
+
+            document.getElementById('view-home').classList.add('hidden');
+            document.getElementById('view-result').classList.add('hidden');
+            document.getElementById('view-teacher').classList.add('hidden');
+            document.getElementById('view-exam').classList.remove('hidden');
+
+            document.getElementById('exam-student-badge').textContent = currentExam.student;
+            document.getElementById('exam-code-badge').textContent = currentExam.examCode;
+            document.getElementById('exam-phase-label').textContent = `Bài đã nộp • ${formatDateTime(record.timestamp)}`;
+
+            const timerBox = document.getElementById('exam-timer-box');
+            timerBox.className = 'px-3 py-1.5 rounded-xl bg-slate-100 text-slate-700 font-mono font-bold text-xs flex items-center gap-1.5';
+            document.getElementById('exam-timer-display').textContent = formatDurationText(record.durationSec || 0);
+
+            renderCloudReviewBanner();
+            renderExamQuestions();
+            updateProgressAndScore();
+            window.scrollTo({ top: 0, behavior: 'smooth' });
+        };
+
+        function renderCloudReviewBanner() {
+            const banner = document.getElementById('cloud-review-banner');
+            if (!banner) return;
+            if (!viewingSavedRecord || !currentExam) {
+                banner.classList.add('hidden');
+                banner.innerHTML = '';
+                return;
+            }
+
+            const scores = computeLiveScores();
+            const isTD = currentExam.student === 'Tiến Đạt';
+            const partsTxt = isTD
+                ? `Phần I: <b>${scores.p1.toFixed(2)}</b>/3 • Phần II: <b>${scores.p2.toFixed(2)}</b>/2 • Phần III: <b>${scores.p3.toFixed(2)}</b>/2 • Phần IV: <b>${scores.p4.toFixed(2)}</b>/3`
+                : `Phần I: <b>${scores.p1.toFixed(2)}</b>/3 • Phần II: <b>${scores.p2.toFixed(2)}</b>/4 • Phần III: <b>${scores.p3.toFixed(2)}</b>/3`;
+
+            banner.classList.remove('hidden');
+            banner.innerHTML = `
+                <div class="flex flex-wrap items-center justify-between gap-3">
+                    <div>
+                        <div class="text-xs font-bold uppercase tracking-wider text-blue-600">Bài làm lưu trên đám mây</div>
+                        <div class="text-base sm:text-lg font-extrabold text-slate-900 mt-0.5">${escapeHtml(currentExam.student)} • ${escapeHtml(currentExam.examCode)}</div>
+                        <div class="text-xs text-slate-500 mt-0.5">Nộp lúc ${formatDateTime(viewingSavedRecord.timestamp)} • ${partsTxt}</div>
+                    </div>
+                    <div class="flex items-center gap-2.5">
+                        <div class="px-3.5 py-2 rounded-xl bg-slate-900 text-white text-center">
+                            <div class="text-[10px] text-slate-300">Tổng điểm</div>
+                            <div class="text-lg font-extrabold leading-tight">${scores.total.toFixed(2)}</div>
+                        </div>
+                        ${teacherEssayDirty && isTD ? `
+                            <button type="button" onclick="saveTeacherEssayOverride()" class="px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs transition">
+                                Lưu điểm mới
+                            </button>` : ''}
+                    </div>
+                </div>
+                ${viewingSavedRecord.feedback ? `<div class="p-3 rounded-xl bg-slate-50 border border-slate-100 text-xs sm:text-sm text-slate-700 whitespace-pre-line">${escapeHtml(viewingSavedRecord.feedback)}</div>` : ''}
+            `;
+        }
+
+        window.saveTeacherEssayOverride = async function() {
+            if (!viewingSavedRecord || !currentExam || !teacherUnlocked) return;
+            const scores = computeLiveScores();
+            const updatedPaperJson = serializeExamPaper(currentExam);
+            const updates = {
+                p4Score: Number(scores.p4.toFixed(2)),
+                totalScore: Number(scores.total.toFixed(2)),
+                paperJson: updatedPaperJson,
+                teacherAdjusted: true
+            };
+
+            if (currentUser && db && viewingSavedRecord._source === 'cloud') {
+                try {
+                    await updateDoc(doc(db, 'artifacts', resolvedAppId, 'public', 'data', 'exam_results', viewingSavedRecord.id), updates);
+                    Object.assign(viewingSavedRecord, updates);
+                    teacherEssayDirty = false;
+                    renderCloudReviewBanner();
+                    showToast('Đã cập nhật điểm mới lên đám mây.', 'success');
+                } catch (err) {
+                    console.debug('Cloud update score error:', err?.message);
+                    showToast('Không thể cập nhật điểm lên đám mây.', 'error');
+                }
+            } else {
+                Object.assign(viewingSavedRecord, updates);
+                teacherEssayDirty = false;
+                renderCloudReviewBanner();
+                renderLeaderboards();
+                renderTeacherDashboard();
+                showToast('Đã cập nhật điểm trong phiên hiện tại.', 'info');
+            }
         };
 
         window.confirmDeleteRecord = function(recordId) {
             const r = allResults.find(item => item.id === recordId);
             if (!r) return;
+
+            if (teacherUnlocked) {
+                openModal({
+                    title: 'Xóa bài làm khỏi đám mây?',
+                    bodyHtml: `<p>Xóa vĩnh viễn bài <b>${escapeHtml(r.examCode)}</b> (${Number(r.totalScore || 0).toFixed(2)}đ) của <b>${escapeHtml(r.student)}</b>?</p>`,
+                    actions: [
+                        { label: 'Hủy', className: 'px-4 py-2 rounded-xl bg-slate-100 text-slate-700 font-semibold text-sm', onClick: closeModal },
+                        { label: 'Xóa vĩnh viễn', className: 'px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white font-semibold text-sm', onClick: async () => { closeModal(); await deleteResultRecord(recordId); } }
+                    ]
+                });
+                return;
+            }
+
             openModal({
                 title: 'Xóa thành tích (Giáo viên)',
                 bodyHtml: `
@@ -2424,15 +2842,19 @@
         window.startExamFor = function(studentName) {
             clearInterval(timerInterval);
             isReviewMode = false;
+            viewingSavedRecord = null;
+            teacherEssayDirty = false;
             currentExam = studentName === 'Tiến Đạt' ? generateTienDatExam() : generateBinhVanExam();
 
             document.getElementById('view-home').classList.add('hidden');
             document.getElementById('view-result').classList.add('hidden');
+            document.getElementById('view-teacher').classList.add('hidden');
             document.getElementById('view-exam').classList.remove('hidden');
 
             document.getElementById('exam-student-badge').textContent = currentExam.student;
             document.getElementById('exam-code-badge').textContent = currentExam.examCode;
 
+            renderCloudReviewBanner();
             updatePhaseLabel();
             renderExamQuestions();
             updateProgressAndScore();
@@ -2721,6 +3143,7 @@
             const allUploaded = currentExam.p4.every(q => q.images.length > 0);
             const allGraded = currentExam.p4.every(q => q.aiGraded);
             const anyLoading = currentExam.p4.some(q => q.aiLoading);
+            const canEditCheckpoints = !isReviewMode || (teacherUnlocked && Boolean(viewingSavedRecord));
 
             const cards = currentExam.p4.map((q, idx) => {
                 const previews = q.images.length
@@ -2729,7 +3152,9 @@
                             <img src="${src}" onclick="openLightbox('${src}')" class="w-24 h-24 object-cover rounded-xl border border-slate-200 cursor-zoom-in">
                             ${!q.aiGraded && !isReviewMode ? `<button type="button" onclick="removeP4Image(${idx}, ${i})" class="absolute -top-2 -right-2 w-6 h-6 rounded-full bg-rose-600 text-white text-[10px] flex items-center justify-center"><i class="fa-solid fa-xmark"></i></button>` : ''}
                         </div>`).join('')}</div>`
-                    : '';
+                    : (viewingSavedRecord && q.imageCount > 0
+                        ? `<div class="mt-2 text-xs text-slate-400">Không tìm thấy ảnh đính kèm trên đám mây.</div>`
+                        : '');
 
                 const controls = !q.aiGraded && !isReviewMode
                     ? `<div class="mt-3 flex flex-wrap gap-2">
@@ -2752,7 +3177,7 @@
                         ? `<div class="pt-2 border-t border-violet-200/70 space-y-1.5">
                                 <div class="flex items-center justify-between gap-2 text-[11px] font-semibold text-violet-700">
                                     <span>Chấm theo từng ý barem:</span>
-                                    ${!isReviewMode ? `<span class="text-slate-500 font-normal">Bấm vào ý để chỉnh (0 → Có ý → Đủ ý)</span>` : ''}
+                                    ${canEditCheckpoints ? `<span class="text-slate-500 font-normal">Bấm vào ý để chỉnh (0 → Có ý → Đủ ý)</span>` : ''}
                                 </div>
                                 ${q.checkpoints.map((cp, cIdx) => {
                                     const st = cp.status || 'none';
@@ -2777,7 +3202,7 @@
                                             ? 'bg-amber-500 text-white'
                                             : 'bg-slate-100 text-slate-500';
                                     return `
-                                    <button type="button" ${isReviewMode ? 'disabled' : ''} onclick="toggleEssayCheckpoint(${idx}, ${cIdx})"
+                                    <button type="button" ${canEditCheckpoints ? '' : 'disabled'} onclick="toggleEssayCheckpoint(${idx}, ${cIdx})"
                                         class="w-full text-left px-3 py-2 rounded-xl border text-xs transition ${rowCls}">
                                         <div class="flex items-center justify-between gap-2">
                                             <span class="flex items-center gap-2 min-w-0">
@@ -2987,12 +3412,12 @@
             renderExamQuestions();
         };
 
-        const GEMINI_KEY_STORAGE = 'toan10_gemini_api_key';
+        let customGeminiApiKey = '';
         let geminiForbiddenInEnv = false;
         let tesseractLoadPromise = null;
 
         function getSavedCustomApiKey() {
-            try { return (localStorage.getItem(GEMINI_KEY_STORAGE) || '').trim(); } catch (e) { return ''; }
+            return customGeminiApiKey.trim();
         }
 
         function loadTesseractLib() {
@@ -3304,7 +3729,8 @@ NGUYÊN TẮC CHẤM THEO Ý (BẮT BUỘC TUÂN THỦ):
         // Bấm vào từng ý để chuyển vòng: Chưa đạt (0đ) -> Có ý (+0,125đ) -> Đủ ý (+0,25đ) -> Chưa đạt
         window.toggleEssayCheckpoint = function(qIdx, cIdx) {
             const q = currentExam?.p4[qIdx];
-            if (!q || !q.checkpoints?.[cIdx] || isReviewMode) return;
+            const canEdit = !isReviewMode || (teacherUnlocked && Boolean(viewingSavedRecord));
+            if (!q || !q.checkpoints?.[cIdx] || !canEdit) return;
             const cur = q.checkpoints[cIdx].status || 'none';
             const next = cur === 'none' ? 'partial' : cur === 'partial' ? 'full' : 'none';
             q.checkpoints[cIdx].status = next;
@@ -3318,6 +3744,10 @@ NGUYÊN TẮC CHẤM THEO Ý (BẮT BUỘC TUÂN THỦ):
             const fullCnt = q.checkpoints.filter(cp => cp.status === 'full').length;
             const partCnt = q.checkpoints.filter(cp => cp.status === 'partial').length;
             q.aiFeedback = `Đạt ${fullCnt} ý đủ${partCnt > 0 ? `, ${partCnt} ý có hướng làm đúng` : ''} (${fmtEssayPts(q.aiScore)}).`;
+            if (viewingSavedRecord && teacherUnlocked) {
+                teacherEssayDirty = true;
+                renderCloudReviewBanner();
+            }
             renderExamQuestions();
             updateProgressAndScore();
         };
@@ -3333,7 +3763,7 @@ NGUYÊN TẮC CHẤM THEO Ý (BẮT BUỘC TUÂN THỦ):
                 `,
                 actions: [
                     ...(currentKey ? [{ label: 'Xóa Key', className: 'px-3.5 py-2 rounded-xl text-rose-600 hover:bg-rose-50 font-semibold text-sm', onClick: () => {
-                        try { localStorage.removeItem(GEMINI_KEY_STORAGE); } catch (e) {}
+                        customGeminiApiKey = '';
                         geminiForbiddenInEnv = false;
                         closeModal();
                         renderExamQuestions();
@@ -3342,10 +3772,7 @@ NGUYÊN TẮC CHẤM THEO Ý (BẮT BUỘC TUÂN THỦ):
                     { label: 'Đóng', className: 'px-4 py-2 rounded-xl bg-slate-100 text-slate-700 font-semibold text-sm', onClick: closeModal },
                     { label: 'Lưu Key', className: 'px-4 py-2 rounded-xl bg-violet-600 hover:bg-violet-700 text-white font-semibold text-sm', onClick: () => {
                         const val = (document.getElementById('modal-gemini-key-input')?.value || '').trim();
-                        try {
-                            if (val) localStorage.setItem(GEMINI_KEY_STORAGE, val);
-                            else localStorage.removeItem(GEMINI_KEY_STORAGE);
-                        } catch (e) {}
+                        customGeminiApiKey = val;
                         geminiForbiddenInEnv = false;
                         closeModal();
                         renderExamQuestions();
@@ -3501,6 +3928,10 @@ NGUYÊN TẮC CHẤM THEO Ý (BẮT BUỘC TUÂN THỦ):
 
             showResultScreen(scores, totalDuration, topicStats, analysis);
 
+            const essayImagesByQuestion = currentExam.student === 'Tiến Đạt'
+                ? currentExam.p4.map(q => q.images || [])
+                : [];
+
             await saveResultToStorage({
                 student: currentExam.student,
                 examCode: currentExam.examCode,
@@ -3513,8 +3944,9 @@ NGUYÊN TẮC CHẤM THEO Ý (BẮT BUỘC TUÂN THỦ):
                 p123DurationSec: currentExam.p123DurationSec || 0,
                 p4DurationSec: currentExam.p4DurationSec || 0,
                 feedback: analysis.plainText,
+                paperJson: serializeExamPaper(currentExam),
                 timestamp: Date.now()
-            });
+            }, essayImagesByQuestion);
         };
 
         function buildTopicStats() {
@@ -3678,8 +4110,12 @@ NGUYÊN TẮC CHẤM THEO Ý (BẮT BUỘC TUÂN THỦ):
         // =========================================================================
         window.reviewExamPaper = function() {
             isReviewMode = true;
+            viewingSavedRecord = null;
+            teacherEssayDirty = false;
             document.getElementById('view-result').classList.add('hidden');
+            document.getElementById('view-teacher').classList.add('hidden');
             document.getElementById('view-exam').classList.remove('hidden');
+            renderCloudReviewBanner();
             renderExamQuestions();
             window.scrollTo({ top: 0, behavior: 'smooth' });
         };
@@ -3695,6 +4131,18 @@ NGUYÊN TẮC CHẤM THEO Ý (BẮT BUỘC TUÂN THỦ):
         };
 
         window.confirmExitExam = function() {
+            if (viewingSavedRecord) {
+                const backTo = reviewReturnView;
+                const studentForHome = viewingSavedRecord.student;
+                viewingSavedRecord = null;
+                teacherEssayDirty = false;
+                if (backTo === 'teacher' && teacherUnlocked) {
+                    window.openTeacherPortal();
+                } else {
+                    window.goHome(studentForHome);
+                }
+                return;
+            }
             if (!currentExam || currentExam.finished || isReviewMode) {
                 goHome(currentExam ? currentExam.student : null);
                 return;
@@ -3711,8 +4159,11 @@ NGUYÊN TẮC CHẤM THEO Ý (BẮT BUỘC TUÂN THỦ):
 
         window.goHome = function(showStudent = null) {
             clearInterval(timerInterval);
+            viewingSavedRecord = null;
+            teacherEssayDirty = false;
             document.getElementById('view-exam').classList.add('hidden');
             document.getElementById('view-result').classList.add('hidden');
+            document.getElementById('view-teacher').classList.add('hidden');
             document.getElementById('view-home').classList.remove('hidden');
             selectedLeaderboardStudent = showStudent;
             renderLeaderboards();
